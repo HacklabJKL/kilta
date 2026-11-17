@@ -1,0 +1,20 @@
+-- name: CreateLab :one
+INSERT INTO lab (slug, name, default_language, time_zone) VALUES (?, ?, ?, ?) RETURNING *;
+
+-- name: AddHost :exec
+INSERT INTO lab_host (host, lab_id) VALUES (lower(@host), @lab_id);
+
+-- name: SetOIDC :exec
+UPDATE lab SET oidc_issuer = ?, oidc_client_id = ?, oidc_client_secret = ? WHERE id = ?;
+
+-- name: ListLabs :many
+SELECT * FROM lab ORDER BY slug;
+
+-- name: GetLabBySlug :one
+SELECT * FROM lab WHERE slug = ?;
+
+-- name: LabForHost :one
+SELECT lab.* FROM lab JOIN lab_host ON lab_host.lab_id = lab.id WHERE lab_host.host = ?;
+
+-- name: HostsOfLab :many
+SELECT host FROM lab_host WHERE lab_id = ? ORDER BY host;

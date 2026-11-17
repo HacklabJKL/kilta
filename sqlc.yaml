@@ -1,0 +1,38 @@
+version: "2"
+
+# Column types map to Kilta's own Go types, so generated code reads dates as
+# date.Date, instants as timestamp.Time and money as money.Cents. Nullable
+# columns become pointers. The type names are case-sensitive here: they must
+# be written exactly as in the schema.
+overrides:
+  go:
+    overrides:
+      - { db_type: DATE_TEXT,      go_type: { import: "github.com/HacklabJKL/kilta/internal/date", type: Date } }
+      - { db_type: DATE_TEXT,      go_type: { import: "github.com/HacklabJKL/kilta/internal/date", type: Date, pointer: true }, nullable: true }
+      - { db_type: TIMESTAMP_TEXT, go_type: { import: "github.com/HacklabJKL/kilta/internal/timestamp", type: Time } }
+      - { db_type: TIMESTAMP_TEXT, go_type: { import: "github.com/HacklabJKL/kilta/internal/timestamp", type: Time, pointer: true }, nullable: true }
+      - { db_type: CENTS_INTEGER,  go_type: { import: "github.com/HacklabJKL/kilta/internal/money", type: Cents } }
+      - { db_type: CENTS_INTEGER,  go_type: { import: "github.com/HacklabJKL/kilta/internal/money", type: Cents, pointer: true }, nullable: true }
+      # A computed column gets its type from a cast: CAST(... AS DATE_TEXT).
+      # sqlc lowercases the type name in a cast and cannot tell whether the
+      # result may be NULL, so dates and instants from casts are always
+      # pointers. Cast money only after COALESCE(..., 0), as it is never one.
+      - { db_type: date_text,      go_type: { import: "github.com/HacklabJKL/kilta/internal/date", type: Date, pointer: true } }
+      - { db_type: timestamp_text, go_type: { import: "github.com/HacklabJKL/kilta/internal/timestamp", type: Time, pointer: true } }
+      - { db_type: cents_integer,  go_type: { import: "github.com/HacklabJKL/kilta/internal/money", type: Cents } }
+
+sql:
+  - engine: sqlite
+    schema: internal/db/labdb/migrations
+    queries: internal/db/labdb/queries
+    gen:
+      go:
+        package: labdb
+        out: internal/db/labdb
+  - engine: sqlite
+    schema: internal/db/controldb/migrations
+    queries: internal/db/controldb/queries.sql
+    gen:
+      go:
+        package: controldb
+        out: internal/db/controldb

@@ -1,0 +1,42 @@
+/* Shared design tokens and base styles. Component styles live next to their
+   markup in .templ files, inside @scope blocks. */
+
+:root {
+  --bg: #f4f6f4; --card: #fff; --ink: #12212b; --soft: #526168;
+  --rule: #d6ded9; --accent: #2f6f6a; --debt: #a82c22; --credit: #2f6f6a;
+  --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0e181e; --card: #16232b; --ink: #e4ebe8; --soft: #9bacb1;
+    --rule: #2b3b44; --accent: #6fbdb4; --debt: #e5776a; --credit: #6fbdb4;
+  }
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0; padding: 0 1rem 4rem; background: var(--bg); color: var(--ink);
+  font: 16px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.wrap { max-width: 56rem; margin: 0 auto; }
+h1 { font-size: 1.6rem; margin: 0; letter-spacing: -0.01em; }
+h2 { font-size: 1.15rem; margin: 2rem 0 0.75rem; }
+a { color: var(--accent); }
+
+/* Tables are used on most pages, so they are styled once here. */
+.scroll { overflow-x: auto; border: 1px solid var(--rule); border-radius: 5px; background: var(--card); }
+table { border-collapse: collapse; width: 100%; font-size: 0.93rem; min-width: 34rem; }
+th, td { text-align: left; padding: 0.6rem 0.9rem; border-bottom: 1px solid var(--rule); }
+th { font-size: 0.7rem; letter-spacing: 0.09em; text-transform: uppercase; color: var(--soft); font-weight: 600; }
+tbody tr:last-child td { border-bottom: none; }
+td.num { text-align: right; font-variant-numeric: tabular-nums; font-family: var(--mono); }
+
+.debt { color: var(--debt); font-weight: 600; }
+.credit { color: var(--credit); }
+.muted { color: var(--soft); }
+.ref { font-family: var(--mono); font-size: 0.85rem; color: var(--soft); }
+.empty {
+  padding: 2rem; text-align: center; color: var(--soft); background: var(--card);
+  border: 1px solid var(--rule); border-radius: 5px;
+}

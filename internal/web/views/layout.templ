@@ -1,0 +1,74 @@
+package views
+
+import (
+	"github.com/HacklabJKL/kilta/internal/auth"
+	"github.com/HacklabJKL/kilta/internal/i18n"
+	"github.com/HacklabJKL/kilta/internal/lab"
+)
+
+// Layout is the page around every view.
+templ Layout(title string) {
+	<!DOCTYPE html>
+	<html lang={ string(i18n.FromContext(ctx)) }>
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>{ title } · { lab.FromContext(ctx).Name }</title>
+			<link rel="stylesheet" href="/static/app.css"/>
+		</head>
+		<body>
+			<div class="wrap">
+				@header()
+				<main>
+					{ children... }
+				</main>
+			</div>
+		</body>
+	</html>
+}
+
+templ header() {
+	<header class="site">
+		<style>
+			@scope (.site) {
+				:scope {
+					border-bottom: 2px solid var(--ink); padding: 2rem 0 1rem; margin-bottom: 1.75rem;
+					display: flex; flex-wrap: wrap; gap: 0.75rem 1.5rem; align-items: baseline;
+				}
+				nav { margin-left: auto; font-size: 0.9rem; display: flex; flex-wrap: wrap; gap: 1rem; align-items: baseline; }
+				form { margin: 0; display: inline-flex; gap: 0.6rem; }
+				button {
+					font: inherit; color: var(--accent); background: none; border: 0; padding: 0;
+					cursor: pointer; text-decoration: underline;
+				}
+				button[aria-current] { color: var(--ink); text-decoration: none; font-weight: 600; cursor: default; }
+				.who { color: var(--soft); }
+			}
+		</style>
+		<h1>{ lab.FromContext(ctx).Name }</h1>
+		<nav>
+			if v := auth.FromContext(ctx); v != nil && v.Board {
+				<a href="/">{ i18n.T(ctx).Members }</a>
+				<a href="/api/docs">{ i18n.T(ctx).APIDocs }</a>
+			}
+			@languageSwitch()
+			if v := auth.FromContext(ctx); v != nil {
+				<span class="who">{ v.Name }</span>
+			}
+		</nav>
+	</header>
+}
+
+// languageSwitch posts the choice so the server can remember it in a cookie;
+// it works without JavaScript.
+templ languageSwitch() {
+	<form method="post" action="/lang">
+		for _, l := range i18n.Languages {
+			if l == i18n.FromContext(ctx) {
+				<button type="button" aria-current="true" lang={ string(l) }>{ i18n.For(l).LanguageName }</button>
+			} else {
+				<button type="submit" name="lang" value={ string(l) } lang={ string(l) }>{ i18n.For(l).LanguageName }</button>
+			}
+		}
+	</form>
+}

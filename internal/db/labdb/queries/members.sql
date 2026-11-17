@@ -1,0 +1,59 @@
+-- name: CreateMember :one
+INSERT INTO member (first_names, last_name, nick, email, phone, language,
+                    municipality, birth_year, joined_on, notes)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id;
+
+-- name: SetMemberReference :exec
+UPDATE member SET reference = ? WHERE id = ?;
+
+-- name: GetMember :one
+SELECT * FROM member WHERE id = ?;
+
+-- name: ListMembers :many
+-- Every member with their balance and the latest period they were charged
+-- for (NULL if never). The balance is credits minus debits on their
+-- receivables lines, so negative means they owe; it is summed here and never
+-- stored. The casts tell sqlc which Go type each computed column has.
+SELECT
+  m.id, m.reference, m.first_names, m.last_name, m.nick,
+  CAST(COALESCE((SELECT SUM(l.credit_cents) - SUM(l.debit_cents)
+                 FROM journal_line l JOIN account a ON a.id = l.account_id AND a.role = 'receivables'
+                 WHERE l.member_id = m.id), 0) AS CENTS_INTEGER) AS balance_cents,
+  CAST((SELECT MAX(e.period) FROM journal_entry e JOIN recurring_charge r ON r.id = e.recurring_charge_id
+        WHERE r.member_id = m.id) AS DATE_TEXT) AS last_charged_period
+FROM member m
+ORDER BY COALESCE(m.last_name, m.first_names), m.first_names, m.id;
+
+-- name: MemberByReference :one
+-- The member whose own reference, or a reference from before, this is.
+SELECT id FROM member WHERE reference = @reference
+UNION
+SELECT member_id FROM payment_alias WHERE kind = 'reference' AND value = @reference
+LIMIT 1;
+
+-- name: AddInterval :exec
+INSERT INTO membership_interval (member_id, started_on, ended_on, reason) VALUES (?, ?, ?, ?);
+
+-- name: IntervalsOfMember :many
+SELECT started_on, ended_on, reason FROM membership_interval
+WHERE member_id = ? ORDER BY started_on;
+
+-- name: AllIntervals :many
+SELECT member_id, started_on, ended_on, reason FROM membership_interval
+ORDER BY member_id, started_on;
+
+-- name: AddRecurringCharge :one
+INSERT INTO recurring_charge (member_id, name, amount_cents, every_months, starts_on, ends_on,
+                              income_account_id, invoiced, note)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id;
+
+-- name: RecurringChargesOfMember :many
+SELECT * FROM recurring_charge WHERE member_id = ? ORDER BY starts_on, id;
+
+-- name: AllRecurringCharges :many
+SELECT * FROM recurring_charge ORDER BY member_id, starts_on, id;
+
+-- name: ReferenceAliases :many
+SELECT value FROM payment_alias WHERE member_id = ? AND kind = 'reference' ORDER BY id;

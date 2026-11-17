@@ -1,0 +1,96 @@
+package views
+
+import (
+	"strconv"
+
+	"github.com/HacklabJKL/kilta/internal/date"
+	"github.com/HacklabJKL/kilta/internal/i18n"
+	"github.com/HacklabJKL/kilta/internal/membership"
+	"github.com/HacklabJKL/kilta/internal/money"
+)
+
+// MemberRow is one line of the member list.
+type MemberRow struct {
+	ID         int64
+	Name       string
+	Nick       string
+	Reference  string
+	Status     membership.Status
+	Fee        money.Cents
+	Balance    money.Cents
+	MonthsOwed int
+	ChargedTo  *date.Period // nil if never charged
+}
+
+// MemberSummary is the figures above the member list.
+type MemberSummary struct {
+	Count       int
+	Monthly     money.Cents // what comes in if every active member pays
+	InDebt      int
+	Outstanding money.Cents
+}
+
+templ MembersPage(rows []MemberRow, sum MemberSummary) {
+	@Layout(i18n.T(ctx).Members) {
+		@Stats(
+			Stat{Label: i18n.T(ctx).Members, Value: strconv.Itoa(sum.Count)},
+			Stat{Label: i18n.T(ctx).FeesPerMonth, Value: i18n.Money(ctx, sum.Monthly)},
+			Stat{Label: i18n.T(ctx).InDebt, Value: strconv.Itoa(sum.InDebt)},
+			Stat{Label: i18n.T(ctx).Outstanding, Value: i18n.Money(ctx, sum.Outstanding), Class: SignClass(sum.Outstanding)},
+		)
+		if len(rows) == 0 {
+			<div class="empty">{ i18n.T(ctx).NoMembers }</div>
+		} else {
+			@memberTable(rows)
+		}
+	}
+}
+
+templ memberTable(rows []MemberRow) {
+	<div class="scroll">
+		<table>
+			<thead>
+				<tr>
+					<th>{ i18n.T(ctx).Name }</th>
+					<th>{ i18n.T(ctx).Reference }</th>
+					<th>{ i18n.T(ctx).Fee }</th>
+					<th>{ i18n.T(ctx).Balance }</th>
+					<th>{ i18n.T(ctx).MonthsOwed }</th>
+					<th>{ i18n.T(ctx).ChargedTo }</th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, r := range rows {
+					<tr>
+						<td>
+							<a href={ templ.URL("/members/" + strconv.FormatInt(r.ID, 10)) }>{ r.Name }</a>
+							if r.Nick != "" {
+								<span class="muted">{ r.Nick }</span>
+							}
+							if r.Status != membership.Active {
+								<span class="muted">· { i18n.T(ctx).Status(r.Status) }</span>
+							}
+						</td>
+						<td class="ref">{ r.Reference }</td>
+						<td class="num">{ i18n.Money(ctx, r.Fee) }</td>
+						@Money(r.Balance)
+						<td class="num">
+							if r.MonthsOwed > 0 {
+								{ strconv.Itoa(r.MonthsOwed) }
+							} else {
+								—
+							}
+						</td>
+						<td class="muted">
+							if r.ChargedTo != nil {
+								{ i18n.Period(ctx, *r.ChargedTo) }
+							} else {
+								—
+							}
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+}

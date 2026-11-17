@@ -1,0 +1,158 @@
+package server_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/HacklabJKL/kilta/internal/date"
+	"github.com/HacklabJKL/kilta/internal/db/labdb"
+	"github.com/HacklabJKL/kilta/internal/lab"
+	"github.com/HacklabJKL/kilta/internal/money"
+	"github.com/HacklabJKL/kilta/internal/server"
+)
+
+const (
+	jkl = "jkl.example.test"
+	hki = "hki.example.test"
+)
+
+// setup makes two labs with one member each, so every test can check that a
+// lab never shows the other's members.
+func setup(t *testing.T, devOpen bool) http.Handler {
+	t.Helper()
+	ctx := context.Background()
+	labs, err := lab.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { labs.Close() })
+
+	for _, l := range []struct{ slug, name, lang, host, member string }{
+		{"jyvaskyla", "Hacklab Jyväskylä", "fi", jkl, "Jyväskyläläinen"},
+		{"helsinki", "Helsinki Hacklab", "en", hki, "Helsinkiläinen"},
+	} {
+		created, err := labs.Create(ctx, lab.New{Slug: l.slug, Name: l.name, Language: l.lang, Hosts: []string{l.host}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		joined := date.Must("2026-01-15")
+		id, err := labdb.AddMember(ctx, created.DB, labdb.NewMember{
+			FirstNames: "Testi", LastName: l.member, JoinedOn: &joined,
+			Charges: []labdb.NewRecurringCharge{{Name: "Membership", Amount: money.Euros(20), StartsOn: "2026-02-01"}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := labdb.Accrue(ctx, created.DB, id, "2026-03-01", "test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return server.New(labs, server.Options{DevOpen: devOpen})
+}
+
+func get(h http.Handler, host, path string, headers ...string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest("GET", path, nil)
+	req.Host = host
+	for i := 0; i+1 < len(headers); i += 2 {
+		req.Header.Set(headers[i], headers[i+1])
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestEachLabSeesOnlyItsOwnMembers(t *testing.T) {
+	h := setup(t, true)
+
+	page := get(h, jkl, "/").Body.String()
+	if !strings.Contains(page, "Jyväskyläläinen") || strings.Contains(page, "Helsinkiläinen") {
+		t.Errorf("Jyväskylä's page shows the wrong members:\n%s", page)
+	}
+
+	rec := get(h, hki, "/api/members")
+	var body struct {
+		Members []struct {
+			LastName     string `json:"lastName"`
+			BalanceCents int64  `json:"balanceCents"`
+		} `json:"members"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if len(body.Members) != 1 || body.Members[0].LastName != "Helsinkiläinen" {
+		t.Errorf("Helsinki's API returned %+v", body.Members)
+	}
+	if body.Members[0].BalanceCents != -4000 {
+		t.Errorf("balance = %d, want -4000 (February and March)", body.Members[0].BalanceCents)
+	}
+}
+
+func TestPagesSpeakTheLabsLanguageUnlessAskedOtherwise(t *testing.T) {
+	h := setup(t, true)
+	if page := get(h, jkl, "/").Body.String(); !strings.Contains(page, "Jäsenet") || !strings.Contains(page, `lang="fi"`) {
+		t.Error("Jyväskylä should default to Finnish")
+	}
+	if page := get(h, hki, "/").Body.String(); !strings.Contains(page, "Members") {
+		t.Error("Helsinki should default to English")
+	}
+	if page := get(h, jkl, "/", "Cookie", "lang=en").Body.String(); !strings.Contains(page, "Fees per month") {
+		t.Error("the language switch should override the lab default")
+	}
+}
+
+func TestMemberPageAndAPIAgree(t *testing.T) {
+	h := setup(t, true)
+	page := get(h, jkl, "/members/1")
+	if page.Code != 200 || !strings.Contains(page.Body.String(), "RF20100010") {
+		t.Fatalf("member page: %d", page.Code)
+	}
+	// Finnish formatting with a real minus sign.
+	if !strings.Contains(page.Body.String(), "−40,00") {
+		t.Error("balance should read −40,00 in Finnish")
+	}
+
+	rec := get(h, jkl, "/api/members/1")
+	if rec.Code != 200 || rec.Header().Get("ETag") != `"1"` {
+		t.Fatalf("api: %d etag %q", rec.Code, rec.Header().Get("ETag"))
+	}
+	var m struct {
+		BalanceCents int64 `json:"balanceCents"`
+		Statement    []any `json:"statement"`
+	}
+	json.Unmarshal(rec.Body.Bytes(), &m)
+	if m.BalanceCents != -4000 || len(m.Statement) != 2 {
+		t.Errorf("api member = %+v", m)
+	}
+
+	if rec := get(h, jkl, "/api/members/99"); rec.Code != 404 {
+		t.Errorf("missing member: %d", rec.Code)
+	}
+}
+
+func TestNothingIsShownWithoutSignIn(t *testing.T) {
+	h := setup(t, false)
+	for _, path := range []string{"/", "/members/1", "/api/members", "/api/members/1"} {
+		if rec := get(h, jkl, path); rec.Code != http.StatusUnauthorized {
+			t.Errorf("%s: %d, want 401", path, rec.Code)
+		}
+	}
+}
+
+func TestOpenAPIIsGenerated(t *testing.T) {
+	h := setup(t, false)
+	rec := get(h, jkl, "/api/openapi.json")
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"list-members"`) {
+		t.Errorf("openapi: %d", rec.Code)
+	}
+}
+
+func TestUnknownHostsGetNothing(t *testing.T) {
+	h := setup(t, true)
+	if rec := get(h, "evil.example.test", "/api/members"); rec.Code != 404 {
+		t.Errorf("unknown host: %d", rec.Code)
+	}
+}

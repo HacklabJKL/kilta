@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "kilta",
+      "runtimeExecutable": "go",
+      "runtimeArgs": ["run", "./cmd/kilta", "serve", "-addr", ":8080", "-dev-open"],
+      "port": 8080,
+      "url": "http://jyvaskyla.localhost:8080"
+    }
+  ]
+}

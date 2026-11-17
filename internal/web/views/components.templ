@@ -1,0 +1,60 @@
+package views
+
+import (
+	"github.com/HacklabJKL/kilta/internal/i18n"
+	"github.com/HacklabJKL/kilta/internal/money"
+)
+
+// Stat is one figure in a row of Stats.
+type Stat struct {
+	Label string
+	Value string
+	Class string
+}
+
+// The style is sent once per page however many rows of stats there are, so
+// it names its scope rather than relying on its parent element.
+var statsStyle = templ.NewOnceHandle()
+
+templ Stats(stats ...Stat) {
+	@statsStyle.Once() {
+		<style>
+			@scope (.stats) {
+				:scope {
+					display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+					gap: 1px; background: var(--rule); border: 1px solid var(--rule); border-radius: 5px;
+					overflow: hidden; margin-bottom: 2rem;
+				}
+				div { background: var(--card); padding: 1rem 1.1rem; }
+				dt { font-size: 0.72rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--soft); }
+				dd { margin: 0.2rem 0 0; font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+			}
+		</style>
+	}
+	<dl class="stats">
+		for _, s := range stats {
+			<div>
+				<dt>{ s.Label }</dt>
+				<dd class={ s.Class }>{ s.Value }</dd>
+			</div>
+		}
+	</dl>
+}
+
+// Money is an amount in a table cell, coloured by sign.
+templ Money(c money.Cents) {
+	<td class={ "num", templ.KV("debt", c < 0), templ.KV("credit", c > 0), templ.KV("muted", c == 0) }>
+		{ i18n.Money(ctx, c) }
+	</td>
+}
+
+// SignClass colours a figure by its sign.
+func SignClass(c money.Cents) string {
+	switch {
+	case c < 0:
+		return "debt"
+	case c > 0:
+		return "credit"
+	}
+	return ""
+}

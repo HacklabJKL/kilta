@@ -1,0 +1,158 @@
+package views
+
+import (
+	"strconv"
+
+	"github.com/HacklabJKL/kilta/internal/auth"
+	"github.com/HacklabJKL/kilta/internal/date"
+	"github.com/HacklabJKL/kilta/internal/i18n"
+	"github.com/HacklabJKL/kilta/internal/membership"
+	"github.com/HacklabJKL/kilta/internal/money"
+)
+
+// MemberView is everything on a member's page.
+type MemberView struct {
+	Name          string
+	Nick          string
+	Reference     string
+	OldReferences []string
+	Status        membership.Status
+	JoinedOn      *date.Date // nil for an applicant
+	Charged       money.Cents
+	Paid          money.Cents
+	Balance       money.Cents
+	// The member's account, newest first, each line with the balance after it.
+	Ledger   []LedgerLine
+	Invoices []InvoiceLine
+}
+
+// LedgerLine is one line of the member's account.
+type LedgerLine struct {
+	Entry       int64 // the journal entry; for a payment, the receipt number
+	Date        date.Date
+	Kind        string // "debit" or "credit"
+	Description string
+	Invoice     int64 // zero if not on an invoice
+	Amount      money.Cents
+	After       money.Cents
+}
+
+// InvoiceLine is one of the member's invoices.
+type InvoiceLine struct {
+	ID        int64
+	IssuedOn  date.Date
+	DueOn     date.Date
+	Reference string // empty: paid with the member reference
+	Total     money.Cents
+	Open      money.Cents
+}
+
+templ MemberPage(m MemberView) {
+	@Layout(m.Name) {
+		if v := auth.FromContext(ctx); v != nil && v.Board {
+			<p><a href="/">← { i18n.T(ctx).AllMembers }</a></p>
+		}
+		<section class="member-head">
+			<style>
+				@scope {
+					h2 { margin-bottom: 0.25rem; }
+					p { margin-top: 0; }
+				}
+			</style>
+			<h2>
+				{ m.Name }
+				if m.Nick != "" {
+					<span class="muted">{ m.Nick }</span>
+				}
+			</h2>
+			<p class="muted">
+				{ i18n.T(ctx).Status(m.Status) } ·
+				if m.JoinedOn != nil {
+					{ i18n.T(ctx).Joined(i18n.Date(ctx, *m.JoinedOn)) } ·
+				}
+				{ i18n.T(ctx).Reference } <span class="ref">{ m.Reference }</span>
+				for _, old := range m.OldReferences {
+					({ i18n.T(ctx).OldReference(old) })
+				}
+			</p>
+		</section>
+		@Stats(
+			Stat{Label: i18n.T(ctx).ChargedTotal, Value: i18n.Money(ctx, m.Charged)},
+			Stat{Label: i18n.T(ctx).PaidTotal, Value: i18n.Money(ctx, m.Paid)},
+			Stat{Label: i18n.T(ctx).Balance, Value: i18n.Money(ctx, m.Balance), Class: SignClass(m.Balance)},
+		)
+		if len(m.Invoices) > 0 {
+			<h2>{ i18n.T(ctx).Invoices }</h2>
+			<div class="scroll">
+				<table>
+					<thead>
+						<tr>
+							<th>{ i18n.T(ctx).Invoice }</th>
+							<th>{ i18n.T(ctx).Date }</th>
+							<th>{ i18n.T(ctx).Due }</th>
+							<th>{ i18n.T(ctx).Reference }</th>
+							<th>{ i18n.T(ctx).Amount }</th>
+							<th>{ i18n.T(ctx).Open }</th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, inv := range m.Invoices {
+							<tr>
+								<td>{ strconv.FormatInt(inv.ID, 10) }</td>
+								<td class="muted">{ i18n.Date(ctx, inv.IssuedOn) }</td>
+								<td class="muted">{ i18n.Date(ctx, inv.DueOn) }</td>
+								<td class="ref">
+									if inv.Reference != "" {
+										{ inv.Reference }
+									} else {
+										{ m.Reference }
+									}
+								</td>
+								<td class="num">{ i18n.Money(ctx, inv.Total) }</td>
+								if inv.Open == 0 {
+									<td class="num credit">{ i18n.T(ctx).InvoicePaid }</td>
+								} else {
+									<td class="num debt">{ i18n.Money(ctx, inv.Open) }</td>
+								}
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+		<h2>{ i18n.T(ctx).Ledger }</h2>
+		if len(m.Ledger) == 0 {
+			<div class="empty">{ i18n.T(ctx).NoLedgerEntries }</div>
+		} else {
+			<div class="scroll">
+				<table>
+					<thead>
+						<tr>
+							<th>{ i18n.T(ctx).Date }</th>
+							<th>{ i18n.T(ctx).Kind }</th>
+							<th>{ i18n.T(ctx).Description }</th>
+							<th>{ i18n.T(ctx).Amount }</th>
+							<th>{ i18n.T(ctx).Balance }</th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, e := range m.Ledger {
+							<tr>
+								<td class="muted">{ i18n.Date(ctx, e.Date) }</td>
+								<td>{ i18n.T(ctx).EntryKind(e.Kind) }</td>
+								<td>
+									{ e.Description }
+									if e.Invoice != 0 {
+										<span class="muted">· { i18n.T(ctx).Invoice } { strconv.FormatInt(e.Invoice, 10) }</span>
+									}
+								</td>
+								@Money(e.Amount)
+								<td class="num muted">{ i18n.Money(ctx, e.After) }</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+	}
+}
