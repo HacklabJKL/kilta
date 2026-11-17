@@ -60,6 +60,47 @@ Kilta keeps the member-related books, not a lab's whole accounting: no VAT,
 no closing of financial years. The journal is meant to be exported to the
 lab's own bookkeeping.
 
+### Signing in
+
+Each lab signs its people in with its own OIDC provider: for Hacklab
+Finland's labs, the lab's realm in its Keycloak. Kilta keeps no passwords.
+
+- **Board access comes from the provider**: anyone with one of the lab's
+  board roles (`board` by default) sees every member and may change things.
+  Being on the board matters to a lab's other services too, so it is decided
+  there. `kilta grant` gives a role here instead, as a local override and to
+  make the first board member.
+- **A sign-in is never matched to a member automatically**, not by email and
+  not by name: a wrong match shows someone another person's finances. On a
+  first sign-in, a person sees an ID to give the board, who link it.
+- **Scripts** send an access token from the provider as
+  `Authorization: Bearer`, on `/api/` only, and only from the OAuth clients
+  the lab lists.
+- Sessions are signed cookies that last 12 hours. Signing out also ends the
+  provider's session.
+
+Setting up a lab's sign-in:
+
+```sh
+# At the provider: a confidential client with the standard flow and PKCE
+# (S256). The command prints the redirect URIs to register for it.
+kilta lab signin -api-clients kilta-cli jyvaskyla https://sso.hacklab.fi/realms/jyvaskyla kilta
+# The first board member, until the provider gives them the board role:
+kilta grant jyvaskyla 7 board
+# Link someone's sign-in to their membership, with the ID they were shown:
+kilta link jyvaskyla 7 f81d4fae-7dec-11d0-a765-00a0c91e6bf6
+```
+
+The client secret is read from `KILTA_OIDC_CLIENT_SECRET` or asked for, so it
+does not end up in the shell's history.
+
+| | sees |
+|---|---|
+| not signed in | nothing; pages lead to sign-in |
+| signed in, not linked | a page with the ID to give the board |
+| a linked member | their own page |
+| a board role, or `kilta grant … board` | every member, and the API |
+
 ### Dates, timestamps and money
 
 Three column types say what a value is. Declare a column with one, add its
@@ -110,8 +151,45 @@ go run ./cmd/kilta serve -dev-open
 Then open <http://jyvaskyla.localhost:8080>. Browsers send any `*.localhost`
 name to your own machine, so each lab can have its own local address.
 
-`-dev-open` treats everyone as the board. It exists only until sign-in is
-built; never use it on a public address.
+`-dev-open` treats everyone as the board, so the pages work without a sign-in
+provider. Never use it on a public address. Without it, the server needs
+`KILTA_SESSION_SECRET` (at least 32 random characters).
+
+### Signing in locally
+
+`dev/` has a local Keycloak that plays the part of `sso.hacklab.fi`: a realm
+with the clients a lab asks for, a `board` role given through a `board` group,
+and three test users. It needs Docker.
+
+```sh
+docker compose -f dev/compose.yaml up -d
+dev/setup.sh            # --reset to delete existing local data first
+dev/serve.sh
+```
+
+Then open <http://jyvaskyla.localhost:8080> and sign in as:
+
+| user / password | is | sees |
+|---|---|---|
+| `hallitus` / `hallitus` | in the `board` group | every member |
+| `testi` / `testi` | linked to member 1 | their own page |
+| `uusi` / `uusi` | not linked | the page with their ID to give the board |
+
+A script can get an access token from the `kilta-cli` client and call the API:
+
+```sh
+token=$(curl -s http://localhost:8180/realms/jyvaskyla/protocol/openid-connect/token \
+  -d grant_type=password -d client_id=kilta-cli -d username=hallitus -d password=hallitus \
+  | python3 -c 'import sys, json; print(json.load(sys.stdin)["access_token"])')
+curl -H "Authorization: Bearer $token" http://jyvaskyla.localhost:8080/api/members
+```
+
+The password grant is switched on for `kilta-cli` only here, so `curl` can get
+a token; a real lab's script client uses the device grant. Keycloak's admin
+console is at <http://localhost:8180/admin> (`admin` / `admin`). The realm is
+imported from `dev/keycloak/jyvaskyla-realm.json` when the container is
+created; to start it fresh, `docker compose -f dev/compose.yaml down` and up
+again.
 
 After editing `.templ` or `.sql` files:
 

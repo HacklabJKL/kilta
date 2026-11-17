@@ -8,7 +8,9 @@ import (
 	"database/sql"
 	"embed"
 	"errors"
+	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,34 +30,82 @@ import (
 //go:embed static
 var static embed.FS
 
-// Register adds the pages to mux.
-func Register(mux *http.ServeMux) {
+// Register adds the pages, and the sign-in routes of a, to mux.
+func Register(mux *http.ServeMux, a *auth.Auth) {
 	mux.Handle("GET /static/", http.FileServerFS(static))
-	mux.HandleFunc("GET /{$}", membersPage)
+	mux.HandleFunc("GET /{$}", home)
 	mux.HandleFunc("GET /members/{id}", memberPage)
 	mux.HandleFunc("POST /lang", setLanguage)
+
+	a.Pages = auth.Pages{
+		Expired: func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusBadRequest)
+			render(w, r, views.ExpiredPage())
+		},
+		Failed: func(w http.ResponseWriter, r *http.Request, status int) {
+			w.WriteHeader(status)
+			render(w, r, views.FailedPage(status == http.StatusServiceUnavailable && !hasSignIn(r)))
+		},
+	}
+	mux.HandleFunc("GET /auth/login", a.Login)
+	mux.HandleFunc("GET /auth/callback", a.Callback)
+	mux.HandleFunc("POST /auth/logout", a.Logout)
+	mux.HandleFunc("GET /auth/unlinked", unlinked)
+	mux.HandleFunc("GET /auth/signed-out", func(w http.ResponseWriter, r *http.Request) {
+		render(w, r, views.SignedOutPage())
+	})
+}
+
+func hasSignIn(r *http.Request) bool {
+	_, ok := auth.ConfigOf(lab.FromContext(r.Context()).Lab)
+	return ok
+}
+
+// home sends everyone to where they belong: the board to the member list, a
+// member to their own page, and someone not linked yet to the page saying so.
+func home(w http.ResponseWriter, r *http.Request) {
+	v := auth.FromContext(r.Context())
+	switch {
+	case v == nil:
+		http.Redirect(w, r, auth.LoginURL(r), http.StatusSeeOther)
+	case v.Board:
+		membersPage(w, r)
+	case v.Linked():
+		http.Redirect(w, r, "/members/"+strconv.FormatInt(v.MemberID, 10), http.StatusSeeOther)
+	default:
+		http.Redirect(w, r, "/auth/unlinked", http.StatusSeeOther)
+	}
+}
+
+func unlinked(w http.ResponseWriter, r *http.Request) {
+	v := auth.FromContext(r.Context())
+	if v == nil {
+		http.Redirect(w, r, auth.LoginURL(r), http.StatusSeeOther)
+		return
+	}
+	if v.Linked() || v.Board {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	render(w, r, views.UnlinkedPage(v.Subject, v.Roles))
 }
 
 func membersPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	if v := auth.FromContext(ctx); v == nil || !v.Board {
-		forbidden(w, v)
-		return
-	}
 	l := lab.FromContext(ctx)
 	rows, err := l.Q.ListMembers(ctx)
 	if err != nil {
-		serverError(w, err)
+		serverError(w, r, err)
 		return
 	}
 	fees, err := labdb.MonthlyFeeByMember(ctx, l.Q, l.Today())
 	if err != nil {
-		serverError(w, err)
+		serverError(w, r, err)
 		return
 	}
 	status, err := labdb.StatusByMember(ctx, l.Q)
 	if err != nil {
-		serverError(w, err)
+		serverError(w, r, err)
 		return
 	}
 
@@ -96,8 +146,13 @@ func memberPage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if v := auth.FromContext(ctx); !v.MaySee(id) {
-		forbidden(w, v)
+	if v := auth.FromContext(ctx); v == nil {
+		http.Redirect(w, r, auth.LoginURL(r), http.StatusSeeOther)
+		return
+	} else if !v.MaySee(id) {
+		// Not found rather than forbidden: whether a member exists is not
+		// someone else's business.
+		http.NotFound(w, r)
 		return
 	}
 	l := lab.FromContext(ctx)
@@ -107,22 +162,22 @@ func memberPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		serverError(w, err)
+		serverError(w, r, err)
 		return
 	}
 	intervals, err := labdb.Intervals(ctx, l.Q, id)
 	if err != nil {
-		serverError(w, err)
+		serverError(w, r, err)
 		return
 	}
 	account, err := labdb.LoadMemberAccount(ctx, l.Q, id)
 	if err != nil {
-		serverError(w, err)
+		serverError(w, r, err)
 		return
 	}
 	oldRefs, err := l.Q.ReferenceAliases(ctx, id)
 	if err != nil {
-		serverError(w, err)
+		serverError(w, r, err)
 		return
 	}
 
@@ -212,23 +267,22 @@ func render(w http.ResponseWriter, r *http.Request, c templ.Component) {
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	// Component styles are inline <style> blocks, so styles allow inline;
-	// scripts do not.
-	h.Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'")
+	// scripts do not. Forms post to this site only, plus the lab's sign-in
+	// provider: signing out posts here and is redirected there to end its
+	// session too, and browsers apply form-action to that redirect.
+	formAction := "'self'"
+	if cfg, ok := auth.ConfigOf(lab.FromContext(r.Context()).Lab); ok {
+		if u, err := url.Parse(cfg.Issuer); err == nil && u.Host != "" {
+			formAction += " " + u.Scheme + "://" + u.Host
+		}
+	}
+	h.Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action "+formAction)
 	if err := c.Render(r.Context(), w); err != nil {
-		serverError(w, err)
+		slog.ErrorContext(r.Context(), "rendering a page", "path", r.URL.Path, "err", err)
 	}
 }
 
-func forbidden(w http.ResponseWriter, v *auth.Viewer) {
-	if v == nil {
-		http.Error(w, "Sign-in is not built yet. Run the server with -dev-open locally.", http.StatusUnauthorized)
-		return
-	}
-	http.Error(w, "Forbidden", http.StatusForbidden)
-}
-
-func serverError(w http.ResponseWriter, err error) {
-	// TODO: structured logging with the request id.
-	println("error:", err.Error())
+func serverError(w http.ResponseWriter, r *http.Request, err error) {
+	slog.ErrorContext(r.Context(), "request failed", "path", r.URL.Path, "err", err)
 	http.Error(w, "Internal error", http.StatusInternalServerError)
 }

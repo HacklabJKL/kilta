@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/HacklabJKL/kilta/internal/auth"
 	"github.com/HacklabJKL/kilta/internal/date"
 	"github.com/HacklabJKL/kilta/internal/db/labdb"
 	"github.com/HacklabJKL/kilta/internal/lab"
@@ -51,7 +52,8 @@ func setup(t *testing.T, devOpen bool) http.Handler {
 			t.Fatal(err)
 		}
 	}
-	return server.New(labs, server.Options{DevOpen: devOpen})
+	a := &auth.Auth{Secret: []byte("0123456789abcdef0123456789abcdef"), Providers: auth.NewProviders(nil)}
+	return server.New(labs, server.Options{Auth: a, DevOpen: devOpen})
 }
 
 func get(h http.Handler, host, path string, headers ...string) *httptest.ResponseRecorder {
@@ -135,10 +137,23 @@ func TestMemberPageAndAPIAgree(t *testing.T) {
 
 func TestNothingIsShownWithoutSignIn(t *testing.T) {
 	h := setup(t, false)
-	for _, path := range []string{"/", "/members/1", "/api/members", "/api/members/1"} {
+	for _, path := range []string{"/", "/members/1"} {
+		rec := get(h, jkl, path)
+		if rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), "/auth/login") {
+			t.Errorf("%s: %d to %q, want a redirect to sign in", path, rec.Code, rec.Header().Get("Location"))
+		}
+	}
+	for _, path := range []string{"/api/members", "/api/members/1"} {
 		if rec := get(h, jkl, path); rec.Code != http.StatusUnauthorized {
 			t.Errorf("%s: %d, want 401", path, rec.Code)
 		}
+	}
+}
+
+func TestHealthAnswersOnAnyAddress(t *testing.T) {
+	h := setup(t, false)
+	if rec := get(h, "10.0.0.7:8080", "/healthz"); rec.Code != 200 {
+		t.Errorf("healthz: %d", rec.Code)
 	}
 }
 

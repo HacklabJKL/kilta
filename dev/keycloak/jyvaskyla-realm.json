@@ -1,0 +1,85 @@
+{
+  "realm": "jyvaskyla",
+  "displayName": "Hacklab Jyväskylä (local)",
+  "enabled": true,
+  "registrationAllowed": false,
+  "roles": {
+    "realm": [
+      { "name": "board", "description": "On the board: sees every member in Kilta" }
+    ]
+  },
+  "groups": [
+    { "name": "board", "path": "/board", "realmRoles": ["board"] },
+    { "name": "members", "path": "/members" }
+  ],
+  "clients": [
+    {
+      "clientId": "kilta",
+      "name": "Kilta",
+      "description": "The confidential client a lab asks for: standard flow with PKCE",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "kilta-local-secret",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://jyvaskyla.localhost:8080/auth/callback",
+        "http://demo.localhost:8080/auth/callback"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://jyvaskyla.localhost:8080/auth/signed-out##http://demo.localhost:8080/auth/signed-out"
+      }
+    },
+    {
+      "clientId": "kilta-cli",
+      "name": "Kilta scripts",
+      "description": "A public client for scripts calling the API. Direct access grants are on only here, so curl can get a token; in production use the device grant.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "attributes": {
+        "oauth2.device.authorization.grant.enabled": "true"
+      }
+    }
+  ],
+  "users": [
+    {
+      "id": "00000000-0000-0000-0000-0000000000b0",
+      "username": "hallitus",
+      "email": "hallitus@example.test",
+      "emailVerified": true,
+      "firstName": "Hilla",
+      "lastName": "Hallitus",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "hallitus", "temporary": false }],
+      "groups": ["/board"]
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "username": "testi",
+      "email": "testi@example.test",
+      "emailVerified": true,
+      "firstName": "Testi",
+      "lastName": "Testaaja",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "testi", "temporary": false }],
+      "groups": ["/members"]
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000099",
+      "username": "uusi",
+      "email": "uusi@example.test",
+      "emailVerified": true,
+      "firstName": "Uusi",
+      "lastName": "Ihminen",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "uusi", "temporary": false }]
+    }
+  ]
+}

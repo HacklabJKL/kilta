@@ -1,16 +1,21 @@
 // Command kilta runs the membership register and its administration tasks.
 //
-//	kilta serve                     run the web server
-//	kilta lab add SLUG NAME HOST…   add a lab and the hostnames it answers on
-//	kilta lab list                  list labs and their hostnames
-//	kilta seed SLUG                 fill a lab with obviously fake demo members
+//	kilta serve                         run the web server
+//	kilta lab add SLUG NAME HOST…       add a lab and the hostnames it answers on
+//	kilta lab signin SLUG ISSUER CLIENT set how a lab's people sign in
+//	kilta lab list                      list labs and their hostnames
+//	kilta link SLUG MEMBER SUBJECT      link a sign-in to a member
+//	kilta grant SLUG MEMBER ROLE        give a member a role here
+//	kilta seed SLUG                     fill a lab with obviously fake demo members
 //
 // Every command reads and writes the databases in the directory given by
-// KILTA_DATA (default ./data).
+// KILTA_DATA (default ./data). The server signs session cookies with
+// KILTA_SESSION_SECRET, at least 32 random characters.
 package main
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"flag"
 	"fmt"
@@ -23,6 +28,7 @@ import (
 	"time"
 	_ "time/tzdata" // time zones even in a container without them
 
+	"github.com/HacklabJKL/kilta/internal/auth"
 	"github.com/HacklabJKL/kilta/internal/date"
 	"github.com/HacklabJKL/kilta/internal/db/labdb"
 	"github.com/HacklabJKL/kilta/internal/lab"
@@ -34,7 +40,10 @@ import (
 const usage = `usage:
   kilta serve [-addr :8080] [-dev-open]
   kilta lab add [-lang fi] [-tz Europe/Helsinki] SLUG NAME HOST...
+  kilta lab signin [-scopes ...] [-board-roles board] [-api-clients ...] SLUG ISSUER CLIENT_ID
   kilta lab list
+  kilta link SLUG MEMBER_ID SUBJECT
+  kilta grant SLUG MEMBER_ID ROLE
   kilta seed SLUG`
 
 func main() {
@@ -68,8 +77,14 @@ func run(ctx context.Context, args []string) error {
 		return serve(ctx, labs, args[1:])
 	case len(args) >= 2 && args[0] == "lab" && args[1] == "add":
 		return addLab(ctx, labs, args[2:])
+	case len(args) >= 2 && args[0] == "lab" && args[1] == "signin":
+		return setSignIn(ctx, labs, args[2:])
 	case len(args) >= 2 && args[0] == "lab" && args[1] == "list":
 		return listLabs(ctx, labs)
+	case args[0] == "link":
+		return link(ctx, labs, args[1:])
+	case args[0] == "grant":
+		return grant(ctx, labs, args[1:])
 	case len(args) == 2 && args[0] == "seed":
 		return seed(ctx, labs, args[1])
 	}
@@ -82,12 +97,17 @@ func serve(ctx context.Context, labs *lab.Registry, args []string) error {
 	devOpen := fs.Bool("dev-open", false, "treat every request as the board (local development only)")
 	fs.Parse(args)
 
+	secret, err := sessionSecret(*devOpen)
+	if err != nil {
+		return err
+	}
 	if *devOpen {
 		slog.Warn("running with -dev-open: everyone is treated as the board")
 	}
+	a := &auth.Auth{Secret: secret, Providers: auth.NewProviders(nil)}
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           server.New(labs, server.Options{DevOpen: *devOpen}),
+		Handler:           server.New(labs, server.Options{Auth: a, DevOpen: *devOpen}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	errc := make(chan error, 1)
@@ -102,6 +122,25 @@ func serve(ctx context.Context, labs *lab.Registry, args []string) error {
 		defer cancel()
 		return srv.Shutdown(shutdown)
 	}
+}
+
+// sessionSecret is the key session cookies are signed with. Without one the
+// server will not start, except with -dev-open, where a random key is made
+// and everyone is signed out on every restart.
+func sessionSecret(devOpen bool) ([]byte, error) {
+	s := os.Getenv("KILTA_SESSION_SECRET")
+	if len(s) >= 32 {
+		return []byte(s), nil
+	}
+	if s != "" {
+		return nil, errors.New("KILTA_SESSION_SECRET must be at least 32 characters")
+	}
+	if !devOpen {
+		return nil, errors.New("set KILTA_SESSION_SECRET to at least 32 random characters, for example from: openssl rand -hex 32")
+	}
+	b := make([]byte, 32)
+	rand.Read(b)
+	return b, nil
 }
 
 func addLab(ctx context.Context, labs *lab.Registry, args []string) error {
@@ -132,7 +171,11 @@ func listLabs(ctx context.Context, labs *lab.Registry) error {
 		if err != nil {
 			return err
 		}
-		fmt.Printf("%-16s %-30s %-18s %v\n", l.Slug, l.Name, l.TimeZone, hosts)
+		signin := "no sign-in"
+		if _, ok := auth.ConfigOf(l); ok {
+			signin = l.OidcIssuer.String
+		}
+		fmt.Printf("%-16s %-30s %-18s %v  %s\n", l.Slug, l.Name, l.TimeZone, hosts, signin)
 	}
 	return nil
 }

@@ -19,31 +19,52 @@ var Version = "dev"
 
 // Options change how the server behaves.
 type Options struct {
+	// Signs people in. Required.
+	Auth *auth.Auth
 	// DevOpen treats every request as the board. Local development only.
 	DevOpen bool
 }
 
-// New is the whole app as one handler. Every request first has its lab found
-// from the Host header, then its viewer and language.
+// New is the whole app as one handler.
+//
+// /healthz answers on any address, for the platform's health checks. Every
+// other request first has its lab found from the Host header, then its
+// viewer (from a session or a bearer token) and its language.
 func New(labs *lab.Registry, opts Options) http.Handler {
 	mux := http.NewServeMux()
 
 	config := huma.DefaultConfig("Kilta", Version)
-	config.Info.Description = "Membership register for hacklabs. Every lab has its own address, and the API only ever sees the lab it was called on."
+	config.Info.Description = "Membership register for hacklabs. Every lab has its own address, and the API only ever sees the lab it was called on. Scripts authenticate with an access token from the lab's sign-in provider, sent as Authorization: Bearer."
 	config.OpenAPIPath = "/api/openapi"
 	config.DocsPath = "/api/docs"
 	config.SchemasPath = "/api/schemas"
 	api.Register(humago.New(mux, config))
 
-	web.Register(mux)
+	web.Register(mux, opts.Auth)
 
 	var h http.Handler = mux
 	h = withLanguage(h)
 	if opts.DevOpen {
 		h = auth.DevOpen(h)
+	} else {
+		h = opts.Auth.Middleware(h)
 	}
+	// Refuses form posts from other sites (Go's own CSRF protection, from the
+	// browser's Sec-Fetch-Site and Origin headers). Scripts calling the API
+	// send neither and are not affected.
+	h = http.NewCrossOriginProtection().Handler(h)
 	h = labs.Middleware(h)
-	return securityHeaders(h)
+
+	root := http.NewServeMux()
+	root.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		if err := labs.Ping(r.Context()); err != nil {
+			http.Error(w, "control database unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		w.Write([]byte("ok\n"))
+	})
+	root.Handle("/", h)
+	return securityHeaders(root)
 }
 
 func withLanguage(next http.Handler) http.Handler {
@@ -59,6 +80,9 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("X-Frame-Options", "DENY")
+		if !auth.Local(r) {
+			h.Set("Strict-Transport-Security", "max-age=31536000")
+		}
 		next.ServeHTTP(w, r)
 	})
 }

@@ -1,0 +1,21 @@
+# A local Keycloak for signing in to Kilta during development. It plays the
+# part of sso.hacklab.fi: one realm, the clients a lab would ask for, a board
+# role, and test users. Everything here is for local use only.
+#
+#   docker compose -f dev/compose.yaml up -d
+#
+# Admin console: http://localhost:8180/admin (admin / admin)
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    command: ["start-dev", "--import-realm", "--http-port=8180"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      # The issuer must be the same address for the browser and for Kilta,
+      # which both reach it at localhost:8180.
+      KC_HOSTNAME: http://localhost:8180
+    ports:
+      - "8180:8180"
+    volumes:
+      - ./keycloak:/opt/keycloak/data/import:ro

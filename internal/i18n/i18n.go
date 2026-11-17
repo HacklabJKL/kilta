@@ -41,8 +41,26 @@ type Messages struct {
 
 	// Navigation and layout
 	Members string
+	MyPage  string
+	SignIn  string
 	SignOut string
 	APIDocs string
+
+	// Signing in
+	NotLinkedTitle string
+	NotLinkedBody  string // ask the board to link this ID
+	YourID         string
+	RolesAtSignIn  string
+	NoRoles        string
+	ExpiredTitle   string
+	ExpiredBody    string
+	SignInAgain    string
+	SignedOutTitle string
+	SignedOutBody  string
+	FailedTitle    string
+	FailedBody     string
+	NotSetUpTitle  string // the lab has no sign-in yet
+	NotSetUpBody   string
 
 	// Member list
 	FeesPerMonth string

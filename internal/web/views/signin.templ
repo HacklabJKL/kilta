@@ -1,0 +1,78 @@
+package views
+
+import "github.com/HacklabJKL/kilta/internal/i18n"
+
+// A short page on its own: no navigation, just what happened and what to do.
+templ notice(title string) {
+	@Layout(title) {
+		<section class="notice">
+			<style>
+				@scope {
+					:scope { max-width: 34rem; }
+					h2 { margin-top: 0; }
+					code {
+						display: block; padding: 0.6rem 0.8rem; border-radius: 5px;
+						background: var(--card); border: 1px solid var(--rule);
+						font-family: var(--mono); word-break: break-all;
+						/* One click selects the whole ID, for copying. */
+						user-select: all;
+					}
+					.roles code { display: inline; padding: 0.1rem 0.4rem; user-select: auto; }
+					form { margin-top: 1.5rem; }
+					button {
+						font: inherit; padding: 0.4rem 0.9rem; border-radius: 5px; cursor: pointer;
+						border: 1px solid var(--rule); background: var(--card); color: var(--ink);
+					}
+				}
+			</style>
+			<h2>{ title }</h2>
+			{ children... }
+		</section>
+	}
+}
+
+// UnlinkedPage is shown to someone signed in whose account is not linked to
+// a member. It is a dead end on purpose: a person makes the link.
+templ UnlinkedPage(subject string, roles []string) {
+	@notice(i18n.T(ctx).NotLinkedTitle) {
+		<p>{ i18n.T(ctx).NotLinkedBody }</p>
+		<code aria-label={ i18n.T(ctx).YourID }>{ subject }</code>
+		<p class="roles muted">
+			{ i18n.T(ctx).RolesAtSignIn }
+			if len(roles) == 0 {
+				<em>{ i18n.T(ctx).NoRoles }</em>
+			}
+			for _, r := range roles {
+				<code>{ r }</code>
+			}
+		</p>
+		<form method="post" action="/auth/logout"><button type="submit">{ i18n.T(ctx).SignOut }</button></form>
+	}
+}
+
+templ ExpiredPage() {
+	@notice(i18n.T(ctx).ExpiredTitle) {
+		<p>{ i18n.T(ctx).ExpiredBody }</p>
+		<p><a href="/auth/login">{ i18n.T(ctx).SignInAgain }</a></p>
+	}
+}
+
+templ SignedOutPage() {
+	@notice(i18n.T(ctx).SignedOutTitle) {
+		<p>{ i18n.T(ctx).SignedOutBody }</p>
+		<p><a href="/auth/login">{ i18n.T(ctx).SignInAgain }</a></p>
+	}
+}
+
+templ FailedPage(notSetUp bool) {
+	if notSetUp {
+		@notice(i18n.T(ctx).NotSetUpTitle) {
+			<p>{ i18n.T(ctx).NotSetUpBody }</p>
+		}
+	} else {
+		@notice(i18n.T(ctx).FailedTitle) {
+			<p>{ i18n.T(ctx).FailedBody }</p>
+			<p><a href="/auth/login">{ i18n.T(ctx).SignInAgain }</a></p>
+		}
+	}
+}

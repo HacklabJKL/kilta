@@ -5,7 +5,9 @@ INSERT INTO lab (slug, name, default_language, time_zone) VALUES (?, ?, ?, ?) RE
 INSERT INTO lab_host (host, lab_id) VALUES (lower(@host), @lab_id);
 
 -- name: SetOIDC :exec
-UPDATE lab SET oidc_issuer = ?, oidc_client_id = ?, oidc_client_secret = ? WHERE id = ?;
+UPDATE lab SET oidc_issuer = @issuer, oidc_client_id = @client_id, oidc_client_secret = @client_secret,
+               oidc_scopes = @scopes, board_roles = @board_roles, api_clients = @api_clients
+WHERE id = @id;
 
 -- name: ListLabs :many
 SELECT * FROM lab ORDER BY slug;

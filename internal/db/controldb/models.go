@@ -19,6 +19,9 @@ type Lab struct {
 	OidcIssuer       sql.NullString
 	OidcClientID     sql.NullString
 	OidcClientSecret sql.NullString
+	OidcScopes       string
+	BoardRoles       string
+	ApiClients       string
 	CreatedAt        timestamp.Time
 }
 

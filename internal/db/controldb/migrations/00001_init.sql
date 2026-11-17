@@ -14,11 +14,22 @@ CREATE TABLE lab (
   -- The lab's IANA time zone. "Today", and so the month a charge falls in,
   -- is always the lab's own day, never the server's.
   time_zone          TEXT NOT NULL DEFAULT 'Europe/Helsinki',
-  -- Any OIDC provider. Kilta does not need to know it is Keycloak, or which
-  -- realm: the issuer URL says everything.
+  -- Sign-in: any OIDC provider. Kilta does not need to know it is Keycloak,
+  -- or which realm: the issuer URL says everything. A lab without these can
+  -- only be used with -dev-open.
   oidc_issuer        TEXT,
   oidc_client_id     TEXT,
   oidc_client_secret TEXT,
+  oidc_scopes        TEXT NOT NULL DEFAULT 'openid profile email roles',
+  -- Roles at the identity provider, space-separated, that make someone the
+  -- board here: they see every member and may change things. Being on the
+  -- board matters to a lab's other services too, so it is decided there.
+  -- A client role is written client:role.
+  board_roles        TEXT NOT NULL DEFAULT 'board',
+  -- OAuth clients, space-separated, whose access tokens the API accepts as
+  -- Authorization: Bearer. A token another service got for itself is not
+  -- accepted even though the same provider signed it.
+  api_clients        TEXT NOT NULL DEFAULT '',
   created_at         TIMESTAMP_TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
                      CHECK (created_at IS strftime('%Y-%m-%dT%H:%M:%SZ', created_at))
 );

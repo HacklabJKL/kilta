@@ -1,6 +1,8 @@
 package views
 
 import (
+	"strconv"
+
 	"github.com/HacklabJKL/kilta/internal/auth"
 	"github.com/HacklabJKL/kilta/internal/i18n"
 	"github.com/HacklabJKL/kilta/internal/lab"
@@ -51,9 +53,16 @@ templ header() {
 				<a href="/">{ i18n.T(ctx).Members }</a>
 				<a href="/api/docs">{ i18n.T(ctx).APIDocs }</a>
 			}
+			if v := auth.FromContext(ctx); v.Linked() && !v.Board {
+				<a href={ templ.URL("/members/" + strconv.FormatInt(v.MemberID, 10)) }>{ i18n.T(ctx).MyPage }</a>
+			}
 			@languageSwitch()
 			if v := auth.FromContext(ctx); v != nil {
 				<span class="who">{ v.Name }</span>
+				// POST, so another site cannot sign people out with an image.
+				<form method="post" action="/auth/logout"><button type="submit">{ i18n.T(ctx).SignOut }</button></form>
+			} else {
+				<a href="/auth/login">{ i18n.T(ctx).SignIn }</a>
 			}
 		</nav>
 	</header>

@@ -96,6 +96,9 @@ func (r *Registry) Close() error {
 	return errors.Join(errs...)
 }
 
+// Ping checks that the control database answers, for health checks.
+func (r *Registry) Ping(ctx context.Context) error { return r.control.PingContext(ctx) }
+
 // Control is the control database's queries, for administration commands.
 func (r *Registry) Control() *controldb.Queries { return r.q }
 
