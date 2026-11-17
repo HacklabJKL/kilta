@@ -1,0 +1,12 @@
+# Local databases must never end up in an image: the deployed ones come from
+# the bucket.
+data/
+*.db
+*.db-wal
+*.db-shm
+/kilta
+.git/
+.github/
+.claude/
+dev/
+.DS_Store
