@@ -246,7 +246,7 @@ type NewFee struct {
 	AmountCents int64      `json:"amountCents" minimum:"0" doc:"Each time it falls due."`
 	EveryMonths int        `json:"everyMonths,omitempty" minimum:"1" maximum:"120" doc:"Default 1, monthly."`
 	Name        string     `json:"name,omitempty" doc:"Default the lab's word for the membership fee."`
-	StartsOn    *date.Date `json:"startsOn,omitempty" format:"date" doc:"The first day it falls on. Default the 1st of the month after joining (or after today, for an applicant)."`
+	StartsOn    *date.Date `json:"startsOn,omitempty" format:"date" doc:"The first day it falls on, at most the 28th of a month. Default the 1st of the month after joining (or after today, for an applicant)."`
 }
 
 type createMemberInput struct {
@@ -441,7 +441,7 @@ type setFeeInput struct {
 		EveryMonths       int        `json:"everyMonths,omitempty" minimum:"1" maximum:"120" doc:"Default as before, or monthly for a new charge."`
 		RecurringChargeID int64      `json:"recurringChargeId,omitempty" doc:"Which charge, when the member has several."`
 		Name              string     `json:"name,omitempty" doc:"Picks the charge by name; names a new one (default the lab's word for the membership fee)."`
-		StartsOn          *date.Date `json:"startsOn,omitempty" format:"date" doc:"For a new charge: the first day it falls on."`
+		StartsOn          *date.Date `json:"startsOn,omitempty" format:"date" doc:"For a new charge: the first day it falls on, at most the 28th of a month."`
 		Note              string     `json:"note,omitempty" example:"student"`
 	}
 }

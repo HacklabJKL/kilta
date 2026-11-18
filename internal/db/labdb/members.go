@@ -99,6 +99,9 @@ func addMember(ctx context.Context, q *Queries, m NewMember) (int64, error) {
 		if !reference.ValidAny(a) {
 			return 0, invalid("%q is not a valid payment reference", raw)
 		}
+		if reference.IsInvoiceRange(a) {
+			return 0, invalid("%q is in the range Kilta uses for invoice references", raw)
+		}
 		if !slices.Contains(aliases, a) {
 			aliases = append(aliases, a)
 		}
@@ -164,6 +167,9 @@ func addMember(ctx context.Context, q *Queries, m NewMember) (int64, error) {
 	return id, nil
 }
 
+// MaxChargeDay is the latest day of the month a recurring charge can fall on.
+const MaxChargeDay = 28
+
 // MaxMemberID is the highest member id a reference can be made from without
 // looking like an invoice's (see reference.ForInvoice).
 const MaxMemberID = 99_989_999
@@ -182,7 +188,14 @@ func claimReference(ctx context.Context, q *Queries, ref string, memberID int64)
 }
 
 // AddRecurringCharge starts charging a member for something on a schedule.
+//
+// It falls on the day of the month StartsOn does, so that day is at most the
+// 28th: a later one would fall short in some months, and a fee change there
+// would move the schedule to the shorter day for good.
 func AddRecurringCharge(ctx context.Context, q *Queries, accounts Accounts, memberID int64, c NewRecurringCharge) (int64, error) {
+	if day := c.StartsOn.Time().Day(); day > MaxChargeDay {
+		return 0, invalid("a recurring charge falls on day 1 to %d of the month, not the %dth", MaxChargeDay, day)
+	}
 	income := c.IncomeAccountID
 	if income == 0 {
 		income = accounts[ledger.MembershipIncome]

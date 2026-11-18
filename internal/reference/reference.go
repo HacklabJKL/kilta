@@ -104,6 +104,17 @@ func Valid(raw string) bool {
 
 var digitsRE = regexp.MustCompile(`^\d{4,20}$`)
 
+// invoiceBodyRE is the body of every reference ForInvoice can make.
+var invoiceBodyRE = regexp.MustCompile(`^1\d{9}$`)
+
+// IsInvoiceRange reports whether a reference is in the form ForInvoice makes,
+// for an invoice that exists now or may later. Such a reference must never be
+// a member's, or a payment with it could reach the wrong one.
+func IsInvoiceRange(raw string) bool {
+	m := rfRE.FindStringSubmatch(Normalise(raw))
+	return m != nil && invoiceBodyRE.MatchString(m[2])
+}
+
 // ValidAny reports whether a reference is either a valid RF reference or a
 // valid Finnish domestic one (4 to 20 digits, the last a 7-3-1 check digit),
 // such as the pre-SEPA references older registers handed out.
