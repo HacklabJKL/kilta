@@ -58,6 +58,13 @@ their lines on the member receivables account.
   An entry and the entry that reverses it cancel out before anything is
   allocated or added up, so an undone fee is not "paid" by its reversal and
   an undone payment is not a new debt.
+- **Corrections say what they are about**: a discount or write-off on a
+  fee, a refund of a payment, a payment moved to the member it belonged to
+  and a match out of suspense record the entry they concern
+  (`relates_to_id`), and are set against it, so writing off March settles
+  March rather than the oldest debt. Which way an adjustment goes and the
+  account on its other side follow from its intent (discount, extra charge,
+  write-off, refund), so the board never picks an account.
 
 Posting the recurring charges that have fallen due is **accrual**. It never
 looks at when it last ran: it works out every period that should have been

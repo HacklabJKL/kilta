@@ -20,6 +20,20 @@ type MemberAccount struct {
 	Charged, Paid money.Cents
 	// UndoneBy is, for each entry that was reversed, the entry that did it.
 	UndoneBy map[int64]int64
+	// Left is what is left of each entry on the member's account once its
+	// reversal and the entries about it (a discount on a fee, a refund of a
+	// payment) are set against it: positive in the member's favour.
+	Left map[int64]money.Cents
+}
+
+// OwedOn is what is still owed on a charge that is not on an invoice.
+func (a MemberAccount) OwedOn(entry int64) money.Cents {
+	for _, o := range a.Allocated.Open {
+		if o.EntryID == entry && o.InvoiceID == 0 {
+			return o.Owed
+		}
+	}
+	return 0
 }
 
 // InvoiceStatus is an invoice and what is still open on it after allocation.
@@ -41,9 +55,11 @@ type part struct {
 //
 // An entry and the entry that reverses it cancel out before anything is
 // added up or allocated: a reversed charge is not a debt that some payment
-// settled, and a reversed payment is not a new debt. The balance is the same
-// either way; what was charged, what was paid and which debts are still
-// open are not.
+// settled, and a reversed payment is not a new debt. An entry about another
+// one (relates_to_id) is then set against it as far as it goes: a write-off
+// of a fee settles that fee, not the oldest debt, and a refund takes from
+// the payment it gives back. The balance is the same either way; what was
+// charged, what was paid and which debts are still open are not.
 func LoadMemberAccount(ctx context.Context, q *Queries, memberID int64) (MemberAccount, error) {
 	lines, err := q.StatementOfMember(ctx, memberID)
 	if err != nil {
@@ -72,17 +88,28 @@ func LoadMemberAccount(ctx context.Context, q *Queries, memberID int64) (MemberA
 			acc.UndoneBy[r] = l.EntryID
 		}
 	}
-	// Each reversal cancels what it reverses, on the same invoice.
-	for _, l := range lines {
-		r := l.ReversesID.Int64
-		if r == 0 {
-			continue
+	// Each reversal cancels what it reverses, on the same invoice; then what
+	// is about another entry is set against that. Reversals first, so that
+	// an undone discount gives nothing back to the fee it was on.
+	for _, about := range []func(StatementOfMemberRow) int64{
+		func(l StatementOfMemberRow) int64 { return l.ReversesID.Int64 },
+		func(l StatementOfMemberRow) int64 { return l.RelatesToID.Int64 },
+	} {
+		for _, l := range lines {
+			t := about(l)
+			if t == 0 {
+				continue
+			}
+			this, ok1 := at[key{l.EntryID, l.InvoiceID.Int64}]
+			that, ok2 := at[key{t, l.InvoiceID.Int64}]
+			if ok1 && ok2 {
+				cancel(&parts[that], &parts[this])
+			}
 		}
-		rev, ok1 := at[key{l.EntryID, l.InvoiceID.Int64}]
-		orig, ok2 := at[key{r, l.InvoiceID.Int64}]
-		if ok1 && ok2 {
-			cancel(&parts[orig], &parts[rev])
-		}
+	}
+	acc.Left = map[int64]money.Cents{}
+	for _, p := range parts {
+		acc.Left[p.entry] += p.amount
 	}
 
 	var debts []ledger.Debt

@@ -78,8 +78,8 @@ func (q *Queries) ChargedPeriods(ctx context.Context, memberID int64) ([]Charged
 const createEntry = `-- name: CreateEntry :one
 INSERT INTO journal_entry
   (entry_date, description, recurring_charge_id, period, source, source_id,
-   reference, counterparty, message, reverses_id, created_by)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+   reference, counterparty, message, reverses_id, relates_to_id, created_by)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT DO NOTHING
 RETURNING id
 `
@@ -95,6 +95,7 @@ type CreateEntryParams struct {
 	Counterparty      sql.NullString
 	Message           sql.NullString
 	ReversesID        sql.NullInt64
+	RelatesToID       sql.NullInt64
 	CreatedBy         sql.NullString
 }
 
@@ -112,6 +113,7 @@ func (q *Queries) CreateEntry(ctx context.Context, arg CreateEntryParams) (int64
 		arg.Counterparty,
 		arg.Message,
 		arg.ReversesID,
+		arg.RelatesToID,
 		arg.CreatedBy,
 	)
 	var id int64
@@ -120,7 +122,7 @@ func (q *Queries) CreateEntry(ctx context.Context, arg CreateEntryParams) (int64
 }
 
 const getEntry = `-- name: GetEntry :one
-SELECT id, entry_date, description, recurring_charge_id, period, source, source_id, reference, counterparty, message, reverses_id, created_by, created_at FROM journal_entry WHERE id = ?
+SELECT id, entry_date, description, recurring_charge_id, period, source, source_id, reference, counterparty, message, reverses_id, created_by, created_at, relates_to_id FROM journal_entry WHERE id = ?
 `
 
 func (q *Queries) GetEntry(ctx context.Context, id int64) (JournalEntry, error) {
@@ -140,6 +142,7 @@ func (q *Queries) GetEntry(ctx context.Context, id int64) (JournalEntry, error) 
 		&i.ReversesID,
 		&i.CreatedBy,
 		&i.CreatedAt,
+		&i.RelatesToID,
 	)
 	return i, err
 }
@@ -182,8 +185,11 @@ func (q *Queries) LinesOfEntry(ctx context.Context, entryID int64) ([]JournalLin
 
 const statementOfMember = `-- name: StatementOfMember :many
 SELECT e.id AS entry_id, e.entry_date, e.description, e.recurring_charge_id, e.period,
-       e.reverses_id, r.name AS charge_name, r.every_months,
-       l.debit_cents, l.credit_cents, l.invoice_id, l.description AS line_description
+       e.reverses_id, e.relates_to_id, r.name AS charge_name, r.every_months,
+       l.debit_cents, l.credit_cents, l.invoice_id, l.description AS line_description,
+       CAST(COALESCE((SELECT o.role FROM journal_line ol JOIN account o ON o.id = ol.account_id
+                      WHERE ol.entry_id = e.id AND ol.member_id IS NULL
+                      ORDER BY ol.id LIMIT 1), '') AS TEXT) AS counter_role
 FROM journal_line l
 JOIN journal_entry e ON e.id = l.entry_id
 JOIN account a ON a.id = l.account_id AND a.role = 'receivables'
@@ -199,16 +205,21 @@ type StatementOfMemberRow struct {
 	RecurringChargeID sql.NullInt64
 	Period            *date.Date
 	ReversesID        sql.NullInt64
+	RelatesToID       sql.NullInt64
 	ChargeName        sql.NullString
 	EveryMonths       sql.NullInt64
 	DebitCents        money.Cents
 	CreditCents       money.Cents
 	InvoiceID         sql.NullInt64
 	LineDescription   sql.NullString
+	CounterRole       string
 }
 
 // A member's lines on the receivables account, oldest first, with what each
-// belongs to so a page can name it, and the entry each one undoes, if any.
+// belongs to so a page can name it: the entry it undoes or is about, if
+// any, and the role of the account on the other side ('bank' for a payment,
+// 'credit_losses' for a write-off; empty when that account has no role, or
+// when the other side is another member's receivable).
 func (q *Queries) StatementOfMember(ctx context.Context, memberID int64) ([]StatementOfMemberRow, error) {
 	rows, err := q.db.QueryContext(ctx, statementOfMember, memberID)
 	if err != nil {
@@ -225,12 +236,14 @@ func (q *Queries) StatementOfMember(ctx context.Context, memberID int64) ([]Stat
 			&i.RecurringChargeID,
 			&i.Period,
 			&i.ReversesID,
+			&i.RelatesToID,
 			&i.ChargeName,
 			&i.EveryMonths,
 			&i.DebitCents,
 			&i.CreditCents,
 			&i.InvoiceID,
 			&i.LineDescription,
+			&i.CounterRole,
 		); err != nil {
 			return nil, err
 		}

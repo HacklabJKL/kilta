@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strconv"
 
 	"github.com/HacklabJKL/kilta/internal/date"
 	"github.com/HacklabJKL/kilta/internal/ledger"
@@ -153,46 +152,16 @@ func creditLines(ctx context.Context, q *Queries, accounts Accounts, res Payment
 }
 
 // ResolveSuspense moves a payment that went to suspense to the member it
-// belongs to, and to one of their invoices if invoiceID is set. Each payment
-// can only be resolved once.
+// belongs to, in a transaction of its own (see MatchSuspense).
 func ResolveSuspense(ctx context.Context, db *sql.DB, paymentEntryID, memberID, invoiceID int64, on date.Date, by string) (int64, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
 	defer tx.Rollback()
-	q := New(tx)
-	accounts, err := LoadAccounts(ctx, q)
+	id, err := MatchSuspense(ctx, New(tx), paymentEntryID, memberID, invoiceID, on, by)
 	if err != nil {
 		return 0, err
-	}
-	lines, err := q.LinesOfEntry(ctx, paymentEntryID)
-	if err != nil {
-		return 0, err
-	}
-	var amount money.Cents
-	for _, l := range lines {
-		if l.AccountID == accounts[ledger.Suspense] {
-			amount += l.CreditCents - l.DebitCents
-		}
-	}
-	if amount <= 0 {
-		return 0, fmt.Errorf("entry %d put nothing in suspense", paymentEntryID)
-	}
-	credit := ledger.Credit(accounts[ledger.Receivables], amount).For(memberID)
-	if invoiceID != 0 {
-		credit = credit.On(invoiceID)
-	}
-	id, posted, err := Post(ctx, q, ledger.Entry{
-		Date: on, Description: fmt.Sprintf("Unallocated receipt %d matched", paymentEntryID),
-		Source: SuspenseSource, SourceID: strconv.FormatInt(paymentEntryID, 10), CreatedBy: by,
-		Lines: []ledger.Line{ledger.Debit(accounts[ledger.Suspense], amount), credit},
-	})
-	if err != nil {
-		return 0, err
-	}
-	if !posted {
-		return 0, fmt.Errorf("entry %d has already been matched", paymentEntryID)
 	}
 	return id, tx.Commit()
 }
