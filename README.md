@@ -229,6 +229,33 @@ kilta lab door-roles jyvaskyla "door"   # KILTA_DOOR_ROLES when deployed
 [docs/door-access.md](docs/door-access.md) has the rules, the API and a
 sketch of an SSH door.
 
+### Bank statements
+
+Bank files come in on the **Import** page (board only) or through
+`POST /api/bank/statements`, which takes the file as the bank gave it, so a
+script that fetches statements (such as holvi-playwright) can send them
+straight on. Without `apply` the API only says what importing would do, as
+the page's review does.
+
+- **Formats** are read in `internal/importer`: each is a `Detect` and a
+  `Parse` into `internal/bank`'s `Statement`, and the format is worked out
+  from the file's content, never its name. Holvi's accounting journal is the
+  first. Another bank is another entry in `importer.Formats`; nothing after
+  it changes.
+- **`internal/finance`** stores every transaction (`bank_transaction`, with
+  the bank's category) and posts money in as payments through labdb: a
+  member's reference (or an old one) credits the member, an invoice's
+  reference the invoice, anything else goes to suspense. A transaction is
+  recognised by its source and the format's id for it, so importing the same
+  file or an overlapping period again stores and posts nothing twice.
+- **The credit-from day.** Members brought over from the old register came
+  with an opening balance that already counts their payments up to then. So
+  each lab has a day from which bank payments credit members: chosen with
+  the first import, after every `source='registry'` entry, and never moved.
+  Earlier rows are stored for the finance view only.
+- The first statement that names a Business ID pins it; a statement for
+  another is refused.
+
 ### Dates, timestamps and money
 
 Three column types say what a value is. Declare a column with one, add its
@@ -256,7 +283,9 @@ zone), never the server's.
 | Path | What |
 |---|---|
 | `cmd/kilta` | The command: `serve`, `lab add`, `lab signin`, `lab door-roles`, `lab directory`, `lab list`, `link`, `grant`, `seed`, `accrue` |
-| `internal/money`, `date`, `timestamp`, `reference`, `membership`, `sshkey`, `access` | Domain rules and value types, no I/O |
+| `internal/money`, `date`, `timestamp`, `reference`, `membership`, `sshkey`, `access`, `bank` | Domain rules and value types, no I/O |
+| `internal/importer` | Reading bank files into `bank.Statement`s, one package per format |
+| `internal/finance` | Storing statements and posting their payments |
 | `internal/db` | Opening and migrating databases; `controldb` and `labdb` hold the SQL and sqlc output |
 | `internal/lab` | Finding the lab for a request |
 | `internal/auth` | Who is signed in |
