@@ -25,6 +25,8 @@ jobs:
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
+    # Holds the app's configuration. Its branch rule keeps it to main.
+    environment: kilta-prod
     env:
       SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
       DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
@@ -87,7 +89,7 @@ jobs:
           optional="KILTA_LAB_SLUG KILTA_LAB_NAME KILTA_LAB_HOSTS KILTA_LAB_LANG KILTA_OIDC_ISSUER KILTA_OIDC_CLIENT_ID KILTA_OIDC_CLIENT_SECRET KILTA_OIDC_API_CLIENTS KILTA_DOOR_ROLES"
           optional="$optional KILTA_DIRECTORY_CLIENT_ID KILTA_DIRECTORY_CLIENT_SECRET KILTA_DIRECTORY_MEMBER_GROUPS KILTA_DIRECTORY_BOARD_GROUPS KILTA_DIRECTORY_ADMIN_ROLES KILTA_DIRECTORY_INVITE_LIFESPAN"
           for name in $required; do
-            [ -n "${!name}" ] || { echo "::error::$name is not set in the repository's Actions secrets or variables"; exit 1; }
+            [ -n "${!name}" ] || { echo "::error::$name is not set in the kilta-prod environment"; exit 1; }
           done
           # Unset and empty look the same here, so empty ones are left out.
           for name in $required $optional; do

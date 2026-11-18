@@ -41,8 +41,8 @@ jobs:
     needs: check
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    # Credentials are repository secrets: the organization's GitHub plan has
-    # no environments for private repositories. See deploy/upcloud/README.md.
+    # Holds the credentials. Its branch rule keeps them to main.
+    environment: kilta-prod
     permissions:
       contents: read
       actions: write # to start the Deploy workflow

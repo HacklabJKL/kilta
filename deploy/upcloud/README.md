@@ -97,43 +97,42 @@ On its first start, the server restores the databases from there.
 
 ### 6. GitHub Actions secrets and variables
 
-The organization's GitHub plan has no environments for private repositories,
-so these are repository-wide. Anyone who can push a branch could read them
-by editing a workflow, so keep push access to people trusted with the
-server. If the organization moves to GitHub Team (free for nonprofits), move
-them into environments limited to `main`.
+Both workflows read them from the `kilta-prod` environment. Its deployment
+branch rule allows only `main`, so a workflow edited on another branch cannot
+read them. Keep that rule. To approve each run by hand, add required
+reviewers to the environment.
 
 From `deploy/upcloud`, after the first apply:
 
 ```bash
 # Infrastructure workflow
-gh secret set UPCLOUD_TOKEN                     # see below
-gh secret set STATE_ACCESS_KEY_ID --body "$AWS_ACCESS_KEY_ID"
-gh secret set STATE_SECRET_ACCESS_KEY --body "$AWS_SECRET_ACCESS_KEY"
-gh secret set STATE_PASSPHRASE --body "$TF_VAR_state_passphrase"
-gh variable set STATE_ENDPOINT --body "$TF_VAR_state_endpoint"
-gh variable set OBJECT_STORAGE_SERVICE_UUID --body "$TF_VAR_object_storage_service_uuid"
+gh secret set --env kilta-prod UPCLOUD_TOKEN                     # see below
+gh secret set --env kilta-prod STATE_ACCESS_KEY_ID --body "$AWS_ACCESS_KEY_ID"
+gh secret set --env kilta-prod STATE_SECRET_ACCESS_KEY --body "$AWS_SECRET_ACCESS_KEY"
+gh secret set --env kilta-prod STATE_PASSPHRASE --body "$TF_VAR_state_passphrase"
+gh variable set --env kilta-prod STATE_ENDPOINT --body "$TF_VAR_state_endpoint"
+gh variable set --env kilta-prod OBJECT_STORAGE_SERVICE_UUID --body "$TF_VAR_object_storage_service_uuid"
 
 # Deploy workflow: reaching the server
-gh variable set DEPLOY_HOST --body "$(tofu output -raw deploy_host)"
-gh variable set DEPLOY_KNOWN_HOSTS --body "$(tofu output -raw deploy_known_hosts)"
-tofu output -raw deploy_ssh_private_key | gh secret set DEPLOY_SSH_KEY
+gh variable set --env kilta-prod DEPLOY_HOST --body "$(tofu output -raw deploy_host)"
+gh variable set --env kilta-prod DEPLOY_KNOWN_HOSTS --body "$(tofu output -raw deploy_known_hosts)"
+tofu output -raw deploy_ssh_private_key | gh secret set --env kilta-prod DEPLOY_SSH_KEY
 
 # Deploy workflow: Litestream
-gh variable set S3_ENDPOINT --body "$(tofu output -raw s3_endpoint)"
-gh variable set S3_BUCKET --body "$(tofu output -raw s3_bucket)"
-gh variable set AWS_REGION --body "$(tofu output -raw aws_region)"
-gh variable set LITESTREAM_ACCESS_KEY_ID --body "$(tofu output -raw aws_access_key_id)"
-tofu output -raw aws_secret_access_key | gh secret set LITESTREAM_SECRET_ACCESS_KEY
+gh variable set --env kilta-prod S3_ENDPOINT --body "$(tofu output -raw s3_endpoint)"
+gh variable set --env kilta-prod S3_BUCKET --body "$(tofu output -raw s3_bucket)"
+gh variable set --env kilta-prod AWS_REGION --body "$(tofu output -raw aws_region)"
+gh variable set --env kilta-prod LITESTREAM_ACCESS_KEY_ID --body "$(tofu output -raw aws_access_key_id)"
+tofu output -raw aws_secret_access_key | gh secret set --env kilta-prod LITESTREAM_SECRET_ACCESS_KEY
 
 # Deploy workflow: Kilta itself, with the same values as on Dina
-openssl rand -base64 48 | gh secret set KILTA_SESSION_SECRET  # a new secret signs everyone out once
-gh secret set KILTA_OIDC_CLIENT_SECRET
-gh variable set KILTA_LAB_SLUG --body ...
-gh variable set KILTA_LAB_NAME --body ...
-gh variable set KILTA_LAB_HOSTS --body ...      # space-separated
-gh variable set KILTA_OIDC_ISSUER --body ...
-gh variable set KILTA_OIDC_CLIENT_ID --body ...
+openssl rand -base64 48 | gh secret set --env kilta-prod KILTA_SESSION_SECRET  # a new secret signs everyone out once
+gh secret set --env kilta-prod KILTA_OIDC_CLIENT_SECRET
+gh variable set --env kilta-prod KILTA_LAB_SLUG --body ...
+gh variable set --env kilta-prod KILTA_LAB_NAME --body ...
+gh variable set --env kilta-prod KILTA_LAB_HOSTS --body ...      # space-separated
+gh variable set --env kilta-prod KILTA_OIDC_ISSUER --body ...
+gh variable set --env kilta-prod KILTA_OIDC_CLIENT_ID --body ...
 # Optional: KILTA_LAB_LANG, KILTA_OIDC_API_CLIENTS, KILTA_DOOR_ROLES
 # Optional, for account administration: KILTA_DIRECTORY_CLIENT_ID and the
 # KILTA_DIRECTORY_CLIENT_SECRET secret, then KILTA_DIRECTORY_MEMBER_GROUPS,
