@@ -1,0 +1,219 @@
+package views
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/HacklabJKL/kilta/internal/access"
+	"github.com/HacklabJKL/kilta/internal/date"
+	"github.com/HacklabJKL/kilta/internal/i18n"
+)
+
+// DoorAccessView is the door access section of a member's page.
+type DoorAccessView struct {
+	MemberID int64
+	// May change things: the board. A member sees their own, read only.
+	Edit         bool
+	Today        date.Date
+	Credentials  []CredentialLine
+	Capabilities []CapabilityLine
+	// Why the last change was refused, as a code for i18n's DoorError;
+	// empty if it was not.
+	Error string
+	// Has an active credential but not door.unlock today, so cannot get in.
+	Locked bool
+}
+
+// CredentialLine is one of the member's credentials.
+type CredentialLine struct {
+	ID     int64
+	Kind   string
+	Value  string
+	Label  string
+	Active bool
+}
+
+// CapabilityLine is one grant of a capability.
+type CapabilityLine struct {
+	Capability string
+	GrantedOn  date.Date
+	RevokedOn  *date.Date
+	// In force today; Open: not revoked, or revoked only from a later day.
+	InForce bool
+	Open    bool
+}
+
+// shortValue keeps an SSH key readable: its type and the end of its body,
+// which is enough to tell keys apart at a glance. The whole key is in the
+// title.
+func shortValue(c CredentialLine) string {
+	if c.Kind != "ssh" {
+		return c.Value
+	}
+	typ, body, _ := strings.Cut(c.Value, " ")
+	if len(body) > 16 {
+		body = "…" + body[len(body)-16:]
+	}
+	return typ + " " + body
+}
+
+func (d DoorAccessView) path(rest string) templ.SafeURL {
+	return templ.URL("/members/" + strconv.FormatInt(d.MemberID, 10) + rest)
+}
+
+templ DoorAccess(d DoorAccessView) {
+	<section id="door-access" class="door-access">
+		<style>
+			@scope (.door-access) {
+				code { font-family: var(--mono); font-size: 0.85rem; word-break: break-all; }
+				td form { margin: 0; display: flex; gap: 0.4rem; justify-content: flex-end; flex-wrap: wrap; }
+				button, input, select, textarea {
+					font: inherit; font-size: 0.9rem; padding: 0.3rem 0.6rem; border-radius: 5px;
+					border: 1px solid var(--rule); background: var(--card); color: var(--ink);
+				}
+				button { cursor: pointer; }
+				.add {
+					display: grid; gap: 0.6rem; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+					align-items: end; margin: 0.75rem 0 0; padding: 1rem; background: var(--card);
+					border: 1px solid var(--rule); border-radius: 5px;
+				}
+				.add label { display: grid; gap: 0.2rem; font-size: 0.8rem; color: var(--soft); }
+				.add .wide { grid-column: 1 / -1; }
+				.warning {
+					padding: 0.6rem 0.9rem; border: 1px solid var(--rule); border-left: 4px solid var(--debt);
+					border-radius: 5px; background: var(--card);
+				}
+				.error {
+					padding: 0.6rem 0.9rem; border: 1px solid var(--debt); border-radius: 5px;
+					color: var(--debt); background: var(--card);
+				}
+			}
+		</style>
+		<h2>{ i18n.T(ctx).DoorAccess }</h2>
+		if d.Error != "" {
+			<p class="error" role="alert">{ i18n.T(ctx).DoorError(d.Error) }</p>
+		}
+		if d.Locked {
+			<p class="warning" role="status">{ i18n.T(ctx).NoDoorUnlock }</p>
+		}
+		<h3>{ i18n.T(ctx).Credentials }</h3>
+		if len(d.Credentials) == 0 {
+			<div class="empty">{ i18n.T(ctx).NoCredentials }</div>
+		} else {
+			<div class="scroll">
+				<table>
+					<thead>
+						<tr>
+							<th>{ i18n.T(ctx).Kind }</th>
+							<th>{ i18n.T(ctx).CredentialValue }</th>
+							<th>{ i18n.T(ctx).CredentialLabel }</th>
+							<th>{ i18n.T(ctx).CredentialState }</th>
+							if d.Edit {
+								<th></th>
+							}
+						</tr>
+					</thead>
+					<tbody>
+						for _, c := range d.Credentials {
+							<tr class={ templ.KV("muted", !c.Active) }>
+								<td>{ i18n.T(ctx).CredentialKind(c.Kind) }</td>
+								<td><code title={ c.Value }>{ shortValue(c) }</code></td>
+								<td>{ c.Label }</td>
+								if c.Active {
+									<td class="credit">{ i18n.T(ctx).CredentialActive }</td>
+								} else {
+									<td>{ i18n.T(ctx).CredentialInactive }</td>
+								}
+								if d.Edit {
+									<td>
+										if c.Active {
+											<form method="post" action={ d.path("/credentials/" + strconv.FormatInt(c.ID, 10) + "/deactivate") }>
+												<button type="submit">{ i18n.T(ctx).Deactivate }</button>
+											</form>
+										}
+									</td>
+								}
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+		if d.Edit {
+			<form class="add" method="post" action={ d.path("/credentials") }>
+				<label>
+					{ i18n.T(ctx).Kind }
+					<select name="kind">
+						for _, k := range access.Kinds {
+							<option value={ k }>{ i18n.T(ctx).CredentialKind(k) }</option>
+						}
+					</select>
+				</label>
+				<label>
+					{ i18n.T(ctx).CredentialLabel }
+					<input name="label" autocomplete="off"/>
+				</label>
+				<label class="wide">
+					{ i18n.T(ctx).CredentialValue }
+					<textarea name="value" rows="2" required autocomplete="off" spellcheck="false"></textarea>
+				</label>
+				<div><button type="submit">{ i18n.T(ctx).AddCredential }</button></div>
+			</form>
+		}
+		<h3>{ i18n.T(ctx).Capabilities }</h3>
+		if len(d.Capabilities) == 0 {
+			<div class="empty">{ i18n.T(ctx).NoCapabilities }</div>
+		} else {
+			<div class="scroll">
+				<table>
+					<thead>
+						<tr>
+							<th>{ i18n.T(ctx).Capability }</th>
+							<th>{ i18n.T(ctx).GrantedOn }</th>
+							<th>{ i18n.T(ctx).RevokedOn }</th>
+							if d.Edit {
+								<th></th>
+							}
+						</tr>
+					</thead>
+					<tbody>
+						for _, c := range d.Capabilities {
+							<tr class={ templ.KV("muted", !c.InForce) }>
+								<td><code>{ c.Capability }</code></td>
+								<td>{ i18n.Date(ctx, c.GrantedOn) }</td>
+								<td>
+									if c.RevokedOn != nil {
+										{ i18n.Date(ctx, *c.RevokedOn) }
+									}
+								</td>
+								if d.Edit {
+									<td>
+										if c.Open {
+											<form method="post" action={ d.path("/capabilities/" + c.Capability + "/revoke") }>
+												<input type="date" name="on" value={ string(d.Today) } aria-label={ i18n.T(ctx).RevokedOn } required/>
+												<button type="submit">{ i18n.T(ctx).Revoke }</button>
+											</form>
+										}
+									</td>
+								}
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+		if d.Edit {
+			<form class="add" method="post" action={ d.path("/capabilities") }>
+				<label>
+					{ i18n.T(ctx).Capability }
+					<input name="capability" value={ access.DoorUnlock } required autocomplete="off" spellcheck="false"/>
+				</label>
+				<label>
+					{ i18n.T(ctx).GrantedOn }
+					<input type="date" name="on" value={ string(d.Today) } required/>
+				</label>
+				<div><button type="submit">{ i18n.T(ctx).Grant }</button></div>
+			</form>
+		}
+	</section>
+}

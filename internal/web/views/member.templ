@@ -24,6 +24,7 @@ type MemberView struct {
 	// The member's account, newest first, each line with the balance after it.
 	Ledger   []LedgerLine
 	Invoices []InvoiceLine
+	Door     DoorAccessView
 }
 
 // LedgerLine is one line of the member's account.
@@ -154,5 +155,6 @@ templ MemberPage(m MemberView) {
 				</table>
 			</div>
 		}
+		@DoorAccess(m.Door)
 	}
 }
