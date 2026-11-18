@@ -304,6 +304,9 @@ func TestWhatIsOpenOnAnInvoiceCanBeWrittenOff(t *testing.T) {
 	if open := invoicesOf(t, conn, id)[0].Open; open != 0 {
 		t.Errorf("still open on the invoice: %d", open)
 	}
+	if acc := account(t, conn, id); acc.Charged != money.Euros(10) || acc.Paid != money.Euros(10) {
+		t.Errorf("after writing off the rest of the invoice: charged %d, paid %d; want 10 and 10", acc.Charged, acc.Paid)
+	}
 	err = tx(t, conn, func(q *labdb.Queries) error {
 		_, _, err := labdb.OnInvoice(ctx, q, id, inv, labdb.IntentCancel, "2026-03-01", "", "board")
 		return err
@@ -338,5 +341,32 @@ func TestAMatchRecordsWhichPaymentItTookFromSuspense(t *testing.T) {
 	})
 	if !errors.Is(err, labdb.ErrAlreadyMatched) {
 		t.Errorf("matching twice: %v", err)
+	}
+}
+
+func TestTheSummarySaysSinceWhenAndWhatIsNext(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	id := owing(t, conn)
+	charges, _ := labdb.New(conn).RecurringChargesOfMember(ctx, id)
+	rec := labdb.Recurring(charges)
+
+	s := account(t, conn, id).Summarise(rec, "2026-04-10", true)
+	if s.Balance != money.Euros(-80) || s.UnpaidSince != "2026-01-01" || s.PaidThrough != "" ||
+		s.NextFee != "2026-05-01" || s.NextFeeAmount != money.Euros(20) || s.NextFeeCovered {
+		t.Errorf("owing: %+v", s)
+	}
+	pay(t, conn, labdb.Payment{Amount: money.Euros(40), MemberID: id, Date: "2026-04-03"})
+	if s := account(t, conn, id).Summarise(rec, "2026-04-10", true); s.UnpaidSince != "2026-03-01" || s.PaidThrough != "2026-02-01" {
+		t.Errorf("half paid: %+v", s)
+	}
+	// 80 more: April is paid, and 40 of credit pays May and June ahead.
+	pay(t, conn, labdb.Payment{Amount: money.Euros(80), MemberID: id, Date: "2026-04-04"})
+	s = account(t, conn, id).Summarise(rec, "2026-04-10", true)
+	if s.Balance != money.Euros(40) || s.UnpaidSince != "" || s.PaidThrough != "2026-06-01" || !s.NextFeeCovered {
+		t.Errorf("paid ahead: %+v", s)
+	}
+	if s := account(t, conn, id).Summarise(rec, "2026-04-10", false); s.NextFee != "" {
+		t.Errorf("a member not being charged has a next fee: %+v", s)
 	}
 }

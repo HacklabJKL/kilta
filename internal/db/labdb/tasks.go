@@ -301,8 +301,18 @@ func OnInvoice(ctx context.Context, q *Queries, memberID, invoice int64, intent 
 	if intent == IntentWriteOff {
 		def = DescribeWriteOff
 	}
+	// About the invoice's first charge, so it is set against the invoice
+	// rather than counted as money paid.
+	var about int64
+	for _, l := range acc.Lines {
+		if l.InvoiceID.Int64 == invoice && l.DebitCents > 0 && !l.ReversesID.Valid {
+			about = l.EntryID
+			break
+		}
+	}
 	id, _, err := PostAdjustment(ctx, q, memberID, Adjustment{
-		Date: on, Amount: open, Intent: intent, InvoiceID: invoice, Description: or(why, def), CreatedBy: by,
+		Date: on, Amount: open, Intent: intent, InvoiceID: invoice, RelatesTo: about,
+		Description: or(why, def), CreatedBy: by,
 	})
 	return id, open, err
 }

@@ -5,6 +5,7 @@ import (
 
 	"github.com/HacklabJKL/kilta/internal/date"
 	"github.com/HacklabJKL/kilta/internal/ledger"
+	"github.com/HacklabJKL/kilta/internal/membership"
 	"github.com/HacklabJKL/kilta/internal/money"
 )
 
@@ -154,4 +155,90 @@ func cancel(a, b *part) {
 	} else {
 		a.amount, b.amount = 0, sum
 	}
+}
+
+// Summary answers what the board and the member ask first: is anything
+// owed, since when, how far are the fees paid, and what comes next.
+type Summary struct {
+	Balance money.Cents // negative: owes; positive: paid in advance
+	// The day the oldest debt still open was charged; empty if none is.
+	UnpaidSince date.Date
+	// The last month the fees are paid for, counting credit that will pay
+	// the next ones; empty if no fee was ever charged or paid ahead.
+	PaidThrough date.Period
+	// The next day a recurring charge falls on, and what falls due then;
+	// empty when nothing more will be charged.
+	NextFee       date.Date
+	NextFeeAmount money.Cents
+	// Whether credit already on the account pays the next fee.
+	NextFeeCovered bool
+}
+
+// Summarise works out a member's Summary on day today from their account
+// and recurring charges. charging says whether their charges are being
+// posted at all: not for an applicant, a paused or a former member.
+func (a MemberAccount) Summarise(recurring []membership.Recurring, today date.Date, charging bool) Summary {
+	s := Summary{Balance: a.Balance}
+	if len(a.Allocated.Open) > 0 {
+		s.UnpaidSince = a.Allocated.Open[0].Date
+	}
+	every := map[int64]int{}
+	for _, r := range recurring {
+		every[r.ID] = r.EveryMonths
+	}
+	// Paid through the month before the oldest fee still owed, or, with
+	// none owed, the end of the last one charged. A fee on an invoice is
+	// owed while the invoice is open.
+	var firstOwed, firstFee date.Period
+	for _, l := range a.Lines {
+		if l.Period == nil || l.DebitCents == 0 || a.UndoneBy[l.EntryID] != 0 {
+			continue
+		}
+		p := date.PeriodOf(*l.Period)
+		if firstFee == "" || p < firstFee {
+			firstFee = p
+		}
+		owed := a.OwedOn(l.EntryID) > 0 || l.InvoiceID.Valid && a.Allocated.OpenOnInvoice(l.InvoiceID.Int64) > 0
+		if owed {
+			if firstOwed == "" || p < firstOwed {
+				firstOwed = p
+			}
+			continue
+		}
+		if end := date.AddMonths(p, max(every[l.RecurringChargeID.Int64], 1)-1); end > s.PaidThrough {
+			s.PaidThrough = end
+		}
+	}
+	if firstOwed != "" {
+		s.PaidThrough = ""
+		if firstOwed > firstFee {
+			s.PaidThrough = date.AddMonths(firstOwed, -1)
+		}
+	}
+	monthly := membership.MonthlyFee(recurring, today)
+	if charging {
+		tomorrow := date.DaysAfter(today, 1)
+		for _, r := range recurring {
+			if r.Amount == 0 {
+				continue
+			}
+			d, ok := r.NextOnOrAfter(tomorrow)
+			switch {
+			case !ok:
+			case s.NextFee == "" || d < s.NextFee:
+				s.NextFee, s.NextFeeAmount = d, r.Amount
+			case d == s.NextFee:
+				s.NextFeeAmount += r.Amount
+			}
+		}
+		s.NextFeeCovered = s.NextFee != "" && a.Allocated.Unused >= s.NextFeeAmount
+	}
+	if monthly > 0 && a.Allocated.Unused >= monthly && s.UnpaidSince == "" {
+		from := s.PaidThrough
+		if from == "" {
+			from = date.AddMonths(date.PeriodOf(today), 0)
+		}
+		s.PaidThrough = date.AddMonths(from, int(a.Allocated.Unused/monthly))
+	}
+	return s
 }
