@@ -55,6 +55,9 @@ const MaxBytes = 64 * 1024
 type Fee struct {
 	Amount money.Cents
 	Until  date.Date
+	// Written with a date. One without is dated the day the file is read,
+	// so it always comes after every dated fee that has not yet expired.
+	Dated bool
 }
 
 // Line is one line of the member's ledger: positive is money paid, negative
@@ -134,15 +137,15 @@ func ParseFees(value string, today date.Date) ([]Fee, bool) {
 		if err != nil {
 			return nil, false
 		}
-		until := today
-		if len(parts) > 1 {
+		until, dated := today, len(parts) > 1
+		if dated {
 			d, ok := parseDate(parts[1])
 			if !ok {
 				return nil, false
 			}
 			until = d
 		}
-		fees = append(fees, Fee{Amount: money.Euros(euros), Until: until})
+		fees = append(fees, Fee{Amount: money.Euros(euros), Until: until, Dated: dated})
 	}
 	slices.SortStableFunc(fees, func(a, b Fee) int { return strings.Compare(string(a.Until), string(b.Until)) })
 	return fees, len(fees) > 0

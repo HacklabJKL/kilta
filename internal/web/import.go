@@ -242,7 +242,7 @@ func importApply(w http.ResponseWriter, r *http.Request) {
 	m := i18n.T(ctx)
 	// The books are in the lab's language, whoever is looking.
 	lm := i18n.For(i18n.Lang(l.DefaultLanguage))
-	words := registry.Words{Fee: lm.ImportFeeName, Payment: lm.ImportPaymentWord, Adjustment: lm.ImportAdjustmentWord}
+	words := registry.Words{Fee: lm.ImportFeeName, Door: lm.ImportDoorFeeName, Payment: lm.ImportPaymentWord, Adjustment: lm.ImportAdjustmentWord}
 	today, by := l.Today(), actor(r)
 
 	var results []views.ImportResult
@@ -275,7 +275,7 @@ func importApply(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 			slog.InfoContext(ctx, "imported a member from the registry", "member", out.MemberID, "entries", out.Entries)
-			res.OK = true
+			res.OK, res.Keys, res.Door = true, out.Keys, out.Door
 			res.Message = m.ImportDone(out.MemberID, out.Entries, i18n.Money(ctx, out.Balance))
 		}
 		results = append(results, res)

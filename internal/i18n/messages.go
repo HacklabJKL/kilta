@@ -156,6 +156,32 @@ var fi = Messages{
 	ImportFeeName:        "Jäsenmaksu",
 	ImportPaymentWord:    "Maksu",
 	ImportAdjustmentWord: "Oikaisu",
+	ImportDoorFeeName:    "Kulkuoikeus",
+	ImportDoorSummary: func(door, keysOnly int) string {
+		return fmt.Sprintf("%d %s oven avausoikeuden, koska maksu (15 tai 20 €) sisältää sen. %d %s SSH-avaimen ilman avausoikeutta; hallitus antaa sen käsin, jos kuuluu.",
+			door, plural(door, "jäsen saa", "jäsentä saa"), keysOnly, plural(keysOnly, "jäsenellä on", "jäsenellä on"))
+	},
+	ImportFeeClass: func(c registry.FeeClass) string {
+		switch c {
+		case registry.BasicDiscounted:
+			return "alennettu jäsenmaksu"
+		case registry.BasicRegular:
+			return "jäsenmaksu"
+		case registry.DoorDiscounted:
+			return "alennettu jäsenmaksu ja kulkuoikeus"
+		case registry.DoorRegular:
+			return "jäsenmaksu ja kulkuoikeus"
+		}
+		return "luokittelematon maksu"
+	},
+	ImportDoor: "Oven avausoikeus",
+	ImportDoorFrom: func(from, until string) string {
+		if until == "" {
+			return from + " alkaen"
+		}
+		return from + " – " + until + " (päättynyt)"
+	},
+	ImportNoDoor: "ei",
 }
 
 var en = Messages{
@@ -307,4 +333,30 @@ var en = Messages{
 	ImportFeeName:        "Membership fee",
 	ImportPaymentWord:    "Payment",
 	ImportAdjustmentWord: "Adjustment",
+	ImportDoorFeeName:    "Door access",
+	ImportDoorSummary: func(door, keysOnly int) string {
+		return fmt.Sprintf("%d %s door access, because their fee (15 or 20 €) pays for it. %d %s SSH keys but no door access; the board grants it by hand where it is due.",
+			door, plural(door, "member gets", "members get"), keysOnly, plural(keysOnly, "member has", "members have"))
+	},
+	ImportFeeClass: func(c registry.FeeClass) string {
+		switch c {
+		case registry.BasicDiscounted:
+			return "discounted membership"
+		case registry.BasicRegular:
+			return "membership"
+		case registry.DoorDiscounted:
+			return "discounted membership and door access"
+		case registry.DoorRegular:
+			return "membership and door access"
+		}
+		return "unclassified fee"
+	},
+	ImportDoor: "Door access",
+	ImportDoorFrom: func(from, until string) string {
+		if until == "" {
+			return "from " + from
+		}
+		return from + " – " + until + " (ended)"
+	},
+	ImportNoDoor: "no",
 }

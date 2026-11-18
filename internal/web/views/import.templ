@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/HacklabJKL/kilta/internal/date"
 	"github.com/HacklabJKL/kilta/internal/i18n"
@@ -39,6 +40,21 @@ type ImportReview struct {
 	Unknown []ImportUnknown
 }
 
+// DoorCounts is, of the members to be imported, how many get door access
+// and how many have SSH keys but no door access.
+func (r ImportReview) DoorCounts() (door, keysOnly int) {
+	for _, m := range r.Members {
+		switch p := m.Plan; {
+		case !p.Importable():
+		case p.Door:
+			door++
+		case len(p.Keys) > 0:
+			keysOnly++
+		}
+	}
+	return door, keysOnly
+}
+
 // Count is how many member files are in a tier.
 func (r ImportReview) Count(t registry.Tier) int {
 	n := 0
@@ -57,6 +73,8 @@ type ImportResult struct {
 	OK       bool
 	Message  string
 	Issues   []registry.Issue
+	Keys     int  // SSH keys stored for the member
+	Door     bool // granted door access
 }
 
 var importStyle = templ.NewOnceHandle()
@@ -200,6 +218,9 @@ templ ImportReviewPage(r ImportReview) {
 							<span><strong>{ strconv.Itoa(n) }</strong> { i18n.T(ctx).ImportAlready }</span>
 						}
 					</div>
+					if door, keysOnly := r.DoorCounts(); door+keysOnly > 0 {
+						<div class="notice">{ i18n.T(ctx).ImportDoorSummary(door, keysOnly) }</div>
+					}
 					for _, m := range r.Members {
 						@memberCard(m)
 					}
@@ -310,9 +331,19 @@ templ memberCard(m ImportMember) {
 					<div>
 						<div class="k">{ i18n.T(ctx).ImportFeeNow }</div>
 						if p.HasFee {
-							{ i18n.T(ctx).ImportFeeFrom(i18n.Money(ctx, p.Fee), i18n.Period(ctx, p.FeeFrom)) }
+							{ i18n.T(ctx).ImportFeeFrom(feeParts(ctx, p), i18n.Period(ctx, p.FeeFrom)) }
+							<br/>
+							<span class="muted">{ i18n.T(ctx).ImportFeeClass(p.FeeClass) }</span>
 						} else {
 							—
+						}
+					</div>
+					<div>
+						<div class="k">{ i18n.T(ctx).ImportDoor }</div>
+						if p.Door {
+							{ i18n.T(ctx).ImportDoorFrom(i18n.Date(ctx, p.DoorFrom), doorUntil(ctx, p)) }
+						} else {
+							{ i18n.T(ctx).ImportNoDoor }
 						}
 					</div>
 					<div><div class="k">{ i18n.T(ctx).ImportEmail }</div>{ orDash(p.Email) }</div>
@@ -386,6 +417,22 @@ func labelName(p *registry.Plan) string {
 	return p.FirstNames + " " + p.LastName
 }
 
+// feeParts is the fee as the charges it becomes: "10,00 + 10,00".
+func feeParts(ctx context.Context, p *registry.Plan) string {
+	parts := make([]string, len(p.FeeCharges))
+	for i, c := range p.FeeCharges {
+		parts[i] = i18n.Money(ctx, c.Amount)
+	}
+	return strings.Join(parts, " + ")
+}
+
+func doorUntil(ctx context.Context, p *registry.Plan) string {
+	if p.DoorUntil == nil {
+		return ""
+	}
+	return i18n.Date(ctx, *p.DoorUntil)
+}
+
 func orDash(s string) string {
 	if s == "" {
 		return "—"
@@ -402,10 +449,15 @@ func shortKey(k string) string {
 
 // ImportResultPage is the last step: what was imported, and what was not.
 templ ImportResultPage(results []ImportResult) {
-	{{ ok := 0 }}
+	{{ ok, door, keysOnly := 0, 0, 0 }}
 	for _, r := range results {
 		if r.OK {
 			{{ ok++ }}
+		}
+		if r.Door {
+			{{ door++ }}
+		} else if r.Keys > 0 {
+			{{ keysOnly++ }}
 		}
 	}
 	@Layout(i18n.T(ctx).Import) {
@@ -414,6 +466,9 @@ templ ImportResultPage(results []ImportResult) {
 			<h2>{ i18n.T(ctx).ImportResultTitle(ok, len(results)) }</h2>
 			if len(results) == 0 {
 				<div class="notice">{ i18n.T(ctx).ImportNothingTicked }</div>
+			}
+			if door+keysOnly > 0 {
+				<div class="notice">{ i18n.T(ctx).ImportDoorSummary(door, keysOnly) }</div>
 			}
 			for _, r := range results {
 				if !r.OK {

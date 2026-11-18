@@ -47,6 +47,8 @@ const (
 	OnlyOneName     IssueCode = "only-one-name"
 	UnknownLanguage IssueCode = "unknown-language"  // Text: the file's lang
 	SeveralFees     IssueCode = "several-fees"      // N: how many; Amount: the one imported
+	OddFee          IssueCode = "odd-fee"           // Amount: the fee, not 5, 10, 15 or 20 €
+	FeeChangesLater IssueCode = "fee-changes-later" // Date: when; Amount: to what
 	Adjustments     IssueCode = "adjustments"       // N: how many
 	NotAKey         IssueCode = "not-a-key"         // Text: the start of the line
 	UnknownLines    IssueCode = "unknown-lines"     // Text: the lines
@@ -57,7 +59,8 @@ const (
 
 // Notes: what the import does with a file, for the record.
 const (
-	DoorNotGranted IssueCode = "door-not-granted" // N: how many keys
+	DoorByHand  IssueCode = "door-by-hand" // N: how many keys; no door access
+	DoorGranted IssueCode = "door-granted" // Date: from; Until: revoked on, if ended
 )
 
 // Issue is one thing wrong with a file, or worth a look, with what its
@@ -70,4 +73,5 @@ type Issue struct {
 	Date   date.Date
 	Months []date.Period
 	Amount money.Cents
+	Until  *date.Date
 }

@@ -52,7 +52,7 @@ WHERE l.member_id = ?;
 INSERT INTO access_token (member_id, kind, value, label) VALUES (?, ?, ?, ?);
 
 -- name: ImportGrantCapability :exec
-INSERT INTO member_capability (member_id, capability, granted_on) VALUES (?, ?, ?);
+INSERT INTO member_capability (member_id, capability, granted_on, revoked_on) VALUES (?, ?, ?, ?);
 
 -- name: ImportAddPaymentAlias :exec
 INSERT INTO payment_alias (member_id, kind, value, note) VALUES (?, ?, ?, ?);
