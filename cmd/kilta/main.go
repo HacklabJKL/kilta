@@ -3,6 +3,7 @@
 //	kilta serve                         run the web server
 //	kilta lab add SLUG NAME HOST…       add a lab and the hostnames it answers on
 //	kilta lab signin SLUG ISSUER CLIENT set how a lab's people sign in
+//	kilta lab directory SLUG CLIENT     set how a lab's accounts are managed
 //	kilta lab list                      list labs and their hostnames
 //	kilta link SLUG MEMBER SUBJECT      link a sign-in to a member
 //	kilta grant SLUG MEMBER ROLE        give a member a role here
@@ -41,6 +42,8 @@ const usage = `usage:
   kilta serve [-addr :8080] [-dev-open]
   kilta lab add [-lang fi] [-tz Europe/Helsinki] SLUG NAME HOST...
   kilta lab signin [-scopes ...] [-board-roles board] [-api-clients ...] SLUG ISSUER CLIENT_ID
+  kilta lab directory [-member-groups /members] [-board-groups /board] [-admin-roles ...] [-invite-lifespan 168h] SLUG CLIENT_ID
+  kilta lab directory -off SLUG
   kilta lab list
   kilta link SLUG MEMBER_ID SUBJECT
   kilta grant SLUG MEMBER_ID ROLE
@@ -79,6 +82,8 @@ func run(ctx context.Context, args []string) error {
 		return addLab(ctx, labs, args[2:])
 	case len(args) >= 2 && args[0] == "lab" && args[1] == "signin":
 		return setSignIn(ctx, labs, args[2:])
+	case len(args) >= 2 && args[0] == "lab" && args[1] == "directory":
+		return setDirectory(ctx, labs, args[2:])
 	case len(args) >= 2 && args[0] == "lab" && args[1] == "list":
 		return listLabs(ctx, labs)
 	case args[0] == "link":

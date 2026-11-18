@@ -34,7 +34,8 @@ var static embed.FS
 func Register(mux *http.ServeMux, a *auth.Auth) {
 	mux.Handle("GET /static/", http.FileServerFS(static))
 	mux.HandleFunc("GET /{$}", home)
-	mux.HandleFunc("GET /members/{id}", memberPage)
+	dir := registerDirectory(mux, a)
+	mux.HandleFunc("GET /members/{id}", dir.around(memberPage))
 	mux.HandleFunc("POST /lang", setLanguage)
 
 	a.Pages = auth.Pages{
@@ -72,6 +73,10 @@ func home(w http.ResponseWriter, r *http.Request) {
 		membersPage(w, r)
 	case v.Linked():
 		http.Redirect(w, r, "/members/"+strconv.FormatInt(v.MemberID, 10), http.StatusSeeOther)
+	case v.DirectoryAdmin:
+		// A directory administrator who is not on the board has the Access
+		// page and nothing else here.
+		http.Redirect(w, r, "/access", http.StatusSeeOther)
 	default:
 		http.Redirect(w, r, "/auth/unlinked", http.StatusSeeOther)
 	}
@@ -221,6 +226,7 @@ func memberPage(w http.ResponseWriter, r *http.Request) {
 			Total: inv.TotalCents, Open: inv.Open,
 		})
 	}
+	view.SSO = ssoSection(w, r, m)
 	render(w, r, views.MemberPage(view))
 }
 

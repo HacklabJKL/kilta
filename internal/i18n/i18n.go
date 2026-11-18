@@ -96,6 +96,86 @@ type Messages struct {
 
 	// Formats
 	Months [12]string // nominative month names
+
+	// Directory: the Access page and the member page's single sign-on section
+	Access             string
+	AccessIntro        string
+	AccessAsAdmin      string // what a directory administrator may change
+	AccessAsBoard      string // what the board may change
+	DirectoryNotSetUp  string
+	FindAccount        string
+	FindAccountHint    string
+	Search             string
+	NoAccountsMatch    string
+	Username           string
+	Email              string
+	FirstNames         string
+	LastName           string
+	Member             string
+	NotLinked          string
+	EmailNotVerified   string
+	AccountDisabled    string
+	InviteNotAccepted  string
+	AddToGroup         func(group string) string
+	RemoveFromGroup    func(group string) string
+	NoSuchGroup        func(group string) string
+	BoardTierNote      string
+	NobodyInGroup      string
+	InviteTitle        string
+	InviteMemberHint   string // on the Access page: invite members from their own page
+	InviteButton       string
+	InviteHelp         string
+	SameAsEmail        string
+	ResendInvite       string
+	SendPasswordReset  string
+	RecentChanges      string
+	ChangedAt          string
+	ChangedBy          string
+	Change             string
+	ChangeText         func(action, target, group string) string
+	SingleSignOn       string
+	SSONotSetUp        string
+	SSONoAccount       string
+	MissingAccount     string
+	MissingAccountBody string
+	OtherIssuer        func(issuer string) string
+	Unlink             string
+	CandidatesIntro    string
+	LinkToMember       string
+	LinkByIDLabel      string
+	Link               string
+	SearchToLink       string
+	AdminsOnly         string
+	InGroup            string
+	NotInGroup         string
+	KeycloakFailed     func(err string) string
+	MayNotManage       func(group string) string
+	OnlyBoardLinks     string
+	BadRequest         string
+	FlashNotSetUp      string
+	FlashNoAccount     string
+	FlashAdded         func(user, group string) string
+	FlashRemoved       func(user, group string) string
+	FlashBadEmail      string
+	FlashNamesRequired string
+	FlashNoMember      string
+	FlashAccountExists func(forMember bool) string
+	FlashCreated       func(user string) string
+	FlashEmailed       func(email string) string
+	FlashGroups        func(groups string) string
+	FlashButProblems   func(problems string) string
+	ProblemLink        func(err string) string
+	ProblemGroup       func(group, err string) string
+	ProblemEmail       func(err string) string
+	FlashResent        func(email string) string
+	FlashNoEmail       func(user string) string
+	FlashNotOurs       string // resending to an account in no listed group, linked to nobody
+	FlashLinked        func(user string) string
+	FlashAlreadyLinked string
+	FlashNotAnID       string
+	FlashUnlinked      string
+	FlashWasNotLinked  string
+	FlashNoSignIn      string
 }
 
 // For returns the messages in a language, Finnish if it is not one we have.

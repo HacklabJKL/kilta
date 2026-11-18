@@ -5,6 +5,7 @@
 #   docker compose -f dev/compose.yaml up -d
 #
 # Admin console: http://localhost:8180/admin (admin / admin)
+# Invitation emails: http://localhost:8025 (Mailpit catches everything sent)
 services:
   keycloak:
     image: quay.io/keycloak/keycloak:26.0
@@ -19,3 +20,9 @@ services:
       - "8180:8180"
     volumes:
       - ./keycloak:/opt/keycloak/data/import:ro
+  # Catches the realm's email, such as invitations, so nothing leaves the
+  # machine.
+  mailpit:
+    image: axllent/mailpit:v1.21
+    ports:
+      - "8025:8025"

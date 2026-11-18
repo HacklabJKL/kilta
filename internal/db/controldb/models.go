@@ -11,18 +11,24 @@ import (
 )
 
 type Lab struct {
-	ID               int64
-	Slug             string
-	Name             string
-	DefaultLanguage  string
-	TimeZone         string
-	OidcIssuer       sql.NullString
-	OidcClientID     sql.NullString
-	OidcClientSecret sql.NullString
-	OidcScopes       string
-	BoardRoles       string
-	ApiClients       string
-	CreatedAt        timestamp.Time
+	ID                     int64
+	Slug                   string
+	Name                   string
+	DefaultLanguage        string
+	TimeZone               string
+	OidcIssuer             sql.NullString
+	OidcClientID           sql.NullString
+	OidcClientSecret       sql.NullString
+	OidcScopes             string
+	BoardRoles             string
+	ApiClients             string
+	CreatedAt              timestamp.Time
+	DirectoryClientID      sql.NullString
+	DirectoryClientSecret  sql.NullString
+	DirectoryMemberGroups  string
+	DirectoryBoardGroups   string
+	DirectoryAdminRoles    string
+	DirectoryInviteSeconds int64
 }
 
 type LabHost struct {
