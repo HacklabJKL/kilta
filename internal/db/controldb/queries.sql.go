@@ -25,7 +25,7 @@ func (q *Queries) AddHost(ctx context.Context, arg AddHostParams) error {
 }
 
 const createLab = `-- name: CreateLab :one
-INSERT INTO lab (slug, name, default_language, time_zone) VALUES (?, ?, ?, ?) RETURNING id, slug, name, default_language, time_zone, oidc_issuer, oidc_client_id, oidc_client_secret, oidc_scopes, board_roles, api_clients, created_at, directory_client_id, directory_client_secret, directory_member_groups, directory_board_groups, directory_admin_roles, directory_invite_seconds
+INSERT INTO lab (slug, name, default_language, time_zone) VALUES (?, ?, ?, ?) RETURNING id, slug, name, default_language, time_zone, oidc_issuer, oidc_client_id, oidc_client_secret, oidc_scopes, board_roles, api_clients, created_at, door_roles, directory_client_id, directory_client_secret, directory_member_groups, directory_board_groups, directory_admin_roles, directory_invite_seconds
 `
 
 type CreateLabParams struct {
@@ -56,6 +56,7 @@ func (q *Queries) CreateLab(ctx context.Context, arg CreateLabParams) (Lab, erro
 		&i.BoardRoles,
 		&i.ApiClients,
 		&i.CreatedAt,
+		&i.DoorRoles,
 		&i.DirectoryClientID,
 		&i.DirectoryClientSecret,
 		&i.DirectoryMemberGroups,
@@ -67,7 +68,7 @@ func (q *Queries) CreateLab(ctx context.Context, arg CreateLabParams) (Lab, erro
 }
 
 const getLabBySlug = `-- name: GetLabBySlug :one
-SELECT id, slug, name, default_language, time_zone, oidc_issuer, oidc_client_id, oidc_client_secret, oidc_scopes, board_roles, api_clients, created_at, directory_client_id, directory_client_secret, directory_member_groups, directory_board_groups, directory_admin_roles, directory_invite_seconds FROM lab WHERE slug = ?
+SELECT id, slug, name, default_language, time_zone, oidc_issuer, oidc_client_id, oidc_client_secret, oidc_scopes, board_roles, api_clients, created_at, door_roles, directory_client_id, directory_client_secret, directory_member_groups, directory_board_groups, directory_admin_roles, directory_invite_seconds FROM lab WHERE slug = ?
 `
 
 func (q *Queries) GetLabBySlug(ctx context.Context, slug string) (Lab, error) {
@@ -86,6 +87,7 @@ func (q *Queries) GetLabBySlug(ctx context.Context, slug string) (Lab, error) {
 		&i.BoardRoles,
 		&i.ApiClients,
 		&i.CreatedAt,
+		&i.DoorRoles,
 		&i.DirectoryClientID,
 		&i.DirectoryClientSecret,
 		&i.DirectoryMemberGroups,
@@ -124,7 +126,7 @@ func (q *Queries) HostsOfLab(ctx context.Context, labID int64) ([]string, error)
 }
 
 const labForHost = `-- name: LabForHost :one
-SELECT lab.id, lab.slug, lab.name, lab.default_language, lab.time_zone, lab.oidc_issuer, lab.oidc_client_id, lab.oidc_client_secret, lab.oidc_scopes, lab.board_roles, lab.api_clients, lab.created_at, lab.directory_client_id, lab.directory_client_secret, lab.directory_member_groups, lab.directory_board_groups, lab.directory_admin_roles, lab.directory_invite_seconds FROM lab JOIN lab_host ON lab_host.lab_id = lab.id WHERE lab_host.host = ?
+SELECT lab.id, lab.slug, lab.name, lab.default_language, lab.time_zone, lab.oidc_issuer, lab.oidc_client_id, lab.oidc_client_secret, lab.oidc_scopes, lab.board_roles, lab.api_clients, lab.created_at, lab.door_roles, lab.directory_client_id, lab.directory_client_secret, lab.directory_member_groups, lab.directory_board_groups, lab.directory_admin_roles, lab.directory_invite_seconds FROM lab JOIN lab_host ON lab_host.lab_id = lab.id WHERE lab_host.host = ?
 `
 
 func (q *Queries) LabForHost(ctx context.Context, host string) (Lab, error) {
@@ -143,6 +145,7 @@ func (q *Queries) LabForHost(ctx context.Context, host string) (Lab, error) {
 		&i.BoardRoles,
 		&i.ApiClients,
 		&i.CreatedAt,
+		&i.DoorRoles,
 		&i.DirectoryClientID,
 		&i.DirectoryClientSecret,
 		&i.DirectoryMemberGroups,
@@ -154,7 +157,7 @@ func (q *Queries) LabForHost(ctx context.Context, host string) (Lab, error) {
 }
 
 const listLabs = `-- name: ListLabs :many
-SELECT id, slug, name, default_language, time_zone, oidc_issuer, oidc_client_id, oidc_client_secret, oidc_scopes, board_roles, api_clients, created_at, directory_client_id, directory_client_secret, directory_member_groups, directory_board_groups, directory_admin_roles, directory_invite_seconds FROM lab ORDER BY slug
+SELECT id, slug, name, default_language, time_zone, oidc_issuer, oidc_client_id, oidc_client_secret, oidc_scopes, board_roles, api_clients, created_at, door_roles, directory_client_id, directory_client_secret, directory_member_groups, directory_board_groups, directory_admin_roles, directory_invite_seconds FROM lab ORDER BY slug
 `
 
 func (q *Queries) ListLabs(ctx context.Context) ([]Lab, error) {
@@ -179,6 +182,7 @@ func (q *Queries) ListLabs(ctx context.Context) ([]Lab, error) {
 			&i.BoardRoles,
 			&i.ApiClients,
 			&i.CreatedAt,
+			&i.DoorRoles,
 			&i.DirectoryClientID,
 			&i.DirectoryClientSecret,
 			&i.DirectoryMemberGroups,
@@ -226,6 +230,20 @@ func (q *Queries) SetDirectory(ctx context.Context, arg SetDirectoryParams) erro
 		arg.InviteSeconds,
 		arg.ID,
 	)
+	return err
+}
+
+const setDoorRoles = `-- name: SetDoorRoles :exec
+UPDATE lab SET door_roles = ?1 WHERE id = ?2
+`
+
+type SetDoorRolesParams struct {
+	DoorRoles string
+	ID        int64
+}
+
+func (q *Queries) SetDoorRoles(ctx context.Context, arg SetDoorRolesParams) error {
+	_, err := q.db.ExecContext(ctx, setDoorRoles, arg.DoorRoles, arg.ID)
 	return err
 }
 

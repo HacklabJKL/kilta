@@ -26,6 +26,7 @@ type MemberView struct {
 	Invoices []InvoiceLine
 	// The single sign-on section, for the board; nil for anyone else.
 	SSO templ.Component
+	Door     DoorAccessView
 }
 
 // LedgerLine is one line of the member's account.
@@ -159,5 +160,6 @@ templ MemberPage(m MemberView) {
 		if m.SSO != nil {
 			@m.SSO
 		}
+		@DoorAccess(m.Door)
 	}
 }

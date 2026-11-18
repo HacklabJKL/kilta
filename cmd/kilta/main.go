@@ -5,6 +5,7 @@
 //	kilta lab signin SLUG ISSUER CLIENT set how a lab's people sign in
 //	kilta lab directory SLUG CLIENT     set how a lab's accounts are managed
 //	kilta lab list                      list labs and their hostnames
+//	kilta lab door-roles SLUG ROLES     set which provider roles may check door access
 //	kilta link SLUG MEMBER SUBJECT      link a sign-in to a member
 //	kilta grant SLUG MEMBER ROLE        give a member a role here
 //	kilta seed SLUG                     fill a lab with obviously fake demo members
@@ -45,6 +46,7 @@ const usage = `usage:
   kilta lab directory [-member-groups /members] [-board-groups /board] [-admin-roles ...] [-invite-lifespan 168h] SLUG CLIENT_ID
   kilta lab directory -off SLUG
   kilta lab list
+  kilta lab door-roles SLUG "ROLE ..."
   kilta link SLUG MEMBER_ID SUBJECT
   kilta grant SLUG MEMBER_ID ROLE
   kilta seed SLUG`
@@ -86,6 +88,8 @@ func run(ctx context.Context, args []string) error {
 		return setDirectory(ctx, labs, args[2:])
 	case len(args) >= 2 && args[0] == "lab" && args[1] == "list":
 		return listLabs(ctx, labs)
+	case len(args) >= 2 && args[0] == "lab" && args[1] == "door-roles":
+		return setDoorRoles(ctx, labs, args[2:])
 	case args[0] == "link":
 		return link(ctx, labs, args[1:])
 	case args[0] == "grant":

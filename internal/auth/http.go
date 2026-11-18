@@ -92,7 +92,7 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 // local role takes effect at once.
 func viewer(ctx context.Context, l *lab.Lab, cfg Config, issuer, subject, name string, roles []string) (*Viewer, error) {
 	v := &Viewer{Name: name, Issuer: issuer, Subject: subject, Roles: roles, Board: cfg.IsBoard(roles),
-		DirectoryAdmin: cfg.IsDirectoryAdmin(roles)}
+		DirectoryAdmin: cfg.IsDirectoryAdmin(roles), Door: cfg.IsDoor(roles)}
 	id, err := l.Q.MemberByIdentity(ctx, labdb.MemberByIdentityParams{Issuer: issuer, Subject: subject})
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err

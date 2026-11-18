@@ -176,6 +176,27 @@ type Messages struct {
 	FlashUnlinked      string
 	FlashWasNotLinked  string
 	FlashNoSignIn      string
+	// Door access
+	DoorAccess         string
+	Credentials        string
+	NoCredentials      string
+	CredentialKind     func(kind string) string // ssh, nfc, phone, mxid
+	CredentialValue    string
+	CredentialLabel    string
+	CredentialState    string
+	CredentialActive   string
+	CredentialInactive string
+	Deactivate         string
+	AddCredential      string
+	Capabilities       string
+	NoCapabilities     string
+	Capability         string
+	GrantedOn          string
+	RevokedOn          string
+	Grant              string
+	Revoke             string
+	DoorError          func(code string) string // why a change was refused
+	NoDoorUnlock       string                   // has credentials but no door.unlock today
 }
 
 // For returns the messages in a language, Finnish if it is not one we have.

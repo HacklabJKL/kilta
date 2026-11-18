@@ -40,6 +40,9 @@ type Viewer struct {
 	// Holds one of the lab's directory admin roles: may use the Access page
 	// and change board groups there. Sees no members unless also the board.
 	DirectoryAdmin bool
+	// Has one of the lab's door roles: may ask whether a credential opens
+	// the door (POST /api/access/check), and nothing more because of it.
+	Door bool
 }
 
 // Linked reports whether the sign-in is linked to a member.
@@ -83,6 +86,7 @@ type Config struct {
 	APIClients   []string
 	// Roles that make someone a directory administrator.
 	DirectoryAdminRoles []string
+	DoorRoles           []string
 }
 
 // ConfigOf reads a lab's sign-in settings. ok is false when the lab has none
@@ -97,6 +101,7 @@ func ConfigOf(l controldb.Lab) (c Config, ok bool) {
 		APIClients:   strings.Fields(l.ApiClients),
 
 		DirectoryAdminRoles: strings.Fields(l.DirectoryAdminRoles),
+		DoorRoles:           strings.Fields(l.DoorRoles),
 	}
 	return c, c.Issuer != "" && c.ClientID != "" && c.ClientSecret != ""
 }
@@ -116,6 +121,16 @@ func (c Config) IsBoard(roles []string) bool {
 func (c Config) IsDirectoryAdmin(roles []string) bool {
 	for _, r := range roles {
 		if slices.Contains(c.DirectoryAdminRoles, r) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsDoor reports whether any of roles is one of the lab's door roles.
+func (c Config) IsDoor(roles []string) bool {
+	for _, r := range roles {
+		if slices.Contains(c.DoorRoles, r) {
 			return true
 		}
 	}

@@ -8,8 +8,9 @@
 #   3. Add the lab named in KILTA_LAB_SLUG if it does not exist yet. This is
 #      how the first lab is made, since the container has no shell to run
 #      `kilta lab add` in.
-#   4. If KILTA_OIDC_ISSUER is set, (re)apply that lab's sign-in settings.
-#      If KILTA_DIRECTORY_CLIENT_ID is set too, (re)apply its account
+#   4. If KILTA_OIDC_ISSUER is set, (re)apply that lab's sign-in settings,
+#      and if KILTA_DOOR_ROLES is set, its door roles. If
+#      KILTA_DIRECTORY_CLIENT_ID is set too, (re)apply its account
 #      administration settings.
 #   5. Run the server under Litestream, which streams every database to the
 #      bucket until the server exits.
@@ -32,6 +33,9 @@
 #   KILTA_DIRECTORY_ADMIN_ROLES
 #     (realm-management:realm-admin),
 #   KILTA_DIRECTORY_INVITE_LIFESPAN (168h)     its account administration
+#   KILTA_DOOR_ROLES (optional)                provider roles, space-separated, that may
+#                                              check door access; when unset, kept as is
+#                                              (a new lab starts with `door`)
 #
 # Everything in the bucket lives under kilta/, one folder per database file.
 set -eu
@@ -113,6 +117,10 @@ if [ -n "${KILTA_LAB_SLUG:-}" ] && [ -n "${KILTA_OIDC_ISSUER:-}" ] && [ -n "${KI
 		-invite-lifespan "${KILTA_DIRECTORY_INVITE_LIFESPAN:-168h}" \
 		"$KILTA_LAB_SLUG" "$KILTA_DIRECTORY_CLIENT_ID" </dev/null ||
 		echo "kilta-start: could not apply the account administration settings; keeping the previous ones" >&2
+fi
+
+if [ -n "${KILTA_LAB_SLUG:-}" ] && [ -n "${KILTA_DOOR_ROLES+set}" ]; then
+	kilta lab door-roles "$KILTA_LAB_SLUG" "$KILTA_DOOR_ROLES"
 fi
 
 kilta lab list

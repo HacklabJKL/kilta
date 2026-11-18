@@ -37,6 +37,7 @@ func Register(mux *http.ServeMux, a *auth.Auth) {
 	dir := registerDirectory(mux, a)
 	mux.HandleFunc("GET /members/{id}", dir.around(memberPage))
 	mux.HandleFunc("POST /lang", setLanguage)
+	registerAccess(mux)
 
 	a.Pages = auth.Pages{
 		Expired: func(w http.ResponseWriter, r *http.Request) {
@@ -227,6 +228,10 @@ func memberPage(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	view.SSO = ssoSection(w, r, m)
+	if view.Door, err = doorAccess(r, id); err != nil {
+		serverError(w, r, err)
+		return
+	}
 	render(w, r, views.MemberPage(view))
 }
 

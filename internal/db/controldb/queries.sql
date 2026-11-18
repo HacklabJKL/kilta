@@ -26,3 +26,5 @@ UPDATE lab SET directory_client_id = @client_id, directory_client_secret = @clie
                directory_member_groups = @member_groups, directory_board_groups = @board_groups,
                directory_admin_roles = @admin_roles, directory_invite_seconds = @invite_seconds
 WHERE id = @id;
+-- name: SetDoorRoles :exec
+UPDATE lab SET door_roles = @door_roles WHERE id = @id;

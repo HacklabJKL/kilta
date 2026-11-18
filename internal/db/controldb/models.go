@@ -23,6 +23,7 @@ type Lab struct {
 	BoardRoles             string
 	ApiClients             string
 	CreatedAt              timestamp.Time
+	DoorRoles              string
 	DirectoryClientID      sql.NullString
 	DirectoryClientSecret  sql.NullString
 	DirectoryMemberGroups  string

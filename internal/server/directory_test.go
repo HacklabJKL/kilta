@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -491,5 +490,3 @@ func TestTheProviderBeingDownDoesNotBreakTheMemberPage(t *testing.T) {
 		t.Errorf("access page %d:\n%s", res.StatusCode, page)
 	}
 }
-
-func itoa(i int64) string { return strconv.FormatInt(i, 10) }
