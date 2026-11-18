@@ -36,6 +36,7 @@ func Register(mux *http.ServeMux, a *auth.Auth) {
 	mux.HandleFunc("GET /{$}", home)
 	mux.HandleFunc("GET /members/{id}", memberPage)
 	mux.HandleFunc("POST /lang", setLanguage)
+	registerBoard(mux)
 
 	a.Pages = auth.Pages{
 		Expired: func(w http.ResponseWriter, r *http.Request) {
@@ -155,6 +156,13 @@ func memberPage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	showMember(w, r, id, "")
+}
+
+// showMember renders a member's page; for the board, with its forms and,
+// after a form that could not be saved, why.
+func showMember(w http.ResponseWriter, r *http.Request, id int64, problem string) {
+	ctx := r.Context()
 	l := lab.FromContext(ctx)
 	m, err := l.Q.GetMember(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -220,6 +228,12 @@ func memberPage(w http.ResponseWriter, r *http.Request) {
 			ID: inv.ID, IssuedOn: inv.IssuedOn, DueOn: inv.DueOn, Reference: inv.Reference.String,
 			Total: inv.TotalCents, Open: inv.Open,
 		})
+	}
+	if v := auth.FromContext(ctx); v != nil && v.Board {
+		if view.Board, err = boardView(ctx, l, m, view.Status, account, problem); err != nil {
+			serverError(w, r, err)
+			return
+		}
 	}
 	render(w, r, views.MemberPage(view))
 }

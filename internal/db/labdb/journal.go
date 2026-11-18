@@ -62,8 +62,17 @@ func Reverse(ctx context.Context, db *sql.DB, entryID int64, on date.Date, why, 
 		return 0, err
 	}
 	defer tx.Rollback()
-	q := New(tx)
+	id, err := reverse(ctx, New(tx), entryID, on, why, by)
+	if err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
+}
 
+// ErrAlreadyReversed means an entry has a reversing entry already.
+var ErrAlreadyReversed = errors.New("the entry is already reversed")
+
+func reverse(ctx context.Context, q *Queries, entryID int64, on date.Date, why, by string) (int64, error) {
 	rows, err := q.LinesOfEntry(ctx, entryID)
 	if err != nil {
 		return 0, err
@@ -80,9 +89,9 @@ func Reverse(ctx context.Context, db *sql.DB, entryID int64, on date.Date, why, 
 		return 0, err
 	}
 	if !posted {
-		return 0, fmt.Errorf("entry %d is already reversed", entryID)
+		return 0, fmt.Errorf("entry %d: %w", entryID, ErrAlreadyReversed)
 	}
-	return id, tx.Commit()
+	return id, nil
 }
 
 // Accounts is the lab's accounts by the role Kilta posts to them in.

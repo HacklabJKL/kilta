@@ -18,11 +18,15 @@ import (
 // NewMember is what it takes to add a member. Only a name is required;
 // which other details a lab asks for is the lab's business.
 type NewMember struct {
-	FirstNames string
-	LastName   string
-	Nick       string
-	Email      string
-	Language   string // empty for the lab's default
+	FirstNames   string
+	LastName     string
+	Nick         string
+	Email        string
+	Phone        string
+	Language     string // empty for the lab's default
+	Municipality string
+	BirthYear    int64 // zero if not known
+	Notes        string
 	// Nil for an applicant, who is not a member yet and is never charged.
 	JoinedOn *date.Date
 	// The payment reference, for members brought over from another system
@@ -43,6 +47,7 @@ type NewRecurringCharge struct {
 	IncomeAccountID int64
 	// Send each period on an invoice of its own, with its own reference.
 	Invoiced bool
+	Note     string
 }
 
 // ErrNoName means a member was given neither first names nor a last name.
@@ -51,23 +56,33 @@ var ErrNoName = errors.New("a member needs a first or a last name")
 // AddMember creates a member with their reference, first membership interval
 // and recurring charges, all in one transaction.
 func AddMember(ctx context.Context, db *sql.DB, m NewMember) (int64, error) {
-	if m.FirstNames == "" && m.LastName == "" {
-		return 0, ErrNoName
-	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
 	defer tx.Rollback()
-	q := New(tx)
+	id, err := addMember(ctx, New(tx), m)
+	if err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
+}
 
+func addMember(ctx context.Context, q *Queries, m NewMember) (int64, error) {
+	if m.FirstNames == "" && m.LastName == "" {
+		return 0, ErrNoName
+	}
 	id, err := q.CreateMember(ctx, CreateMemberParams{
-		FirstNames: optional(m.FirstNames),
-		LastName:   optional(m.LastName),
-		Nick:       optional(m.Nick),
-		Email:      optional(m.Email),
-		Language:   optional(m.Language),
-		JoinedOn:   m.JoinedOn,
+		FirstNames:   optional(m.FirstNames),
+		LastName:     optional(m.LastName),
+		Nick:         optional(m.Nick),
+		Email:        optional(m.Email),
+		Phone:        optional(m.Phone),
+		Language:     optional(m.Language),
+		Municipality: optional(m.Municipality),
+		BirthYear:    optionalID(m.BirthYear),
+		JoinedOn:     m.JoinedOn,
+		Notes:        optional(m.Notes),
 	})
 	if err != nil {
 		return 0, err
@@ -83,7 +98,7 @@ func AddMember(ctx context.Context, db *sql.DB, m NewMember) (int64, error) {
 	}
 	if m.JoinedOn != nil {
 		if err := q.AddInterval(ctx, AddIntervalParams{
-			MemberID: id, StartedOn: *m.JoinedOn, Reason: optional("joined"),
+			MemberID: id, StartedOn: *m.JoinedOn, Reason: optional(membership.ReasonJoined),
 		}); err != nil {
 			return 0, err
 		}
@@ -99,7 +114,7 @@ func AddMember(ctx context.Context, db *sql.DB, m NewMember) (int64, error) {
 			}
 		}
 	}
-	return id, tx.Commit()
+	return id, nil
 }
 
 // AddRecurringCharge starts charging a member for something on a schedule.
@@ -121,6 +136,7 @@ func AddRecurringCharge(ctx context.Context, q *Queries, accounts Accounts, memb
 		EndsOn:          c.EndsOn,
 		IncomeAccountID: income,
 		Invoiced:        invoiced,
+		Note:            optional(c.Note),
 	})
 }
 
@@ -128,24 +144,40 @@ func AddRecurringCharge(ctx context.Context, q *Queries, accounts Accounts, memb
 // including upTo, and returns how many it posted. Safe to run any number of
 // times.
 func Accrue(ctx context.Context, db *sql.DB, memberID int64, upTo date.Date, actor string) (int, error) {
+	posted, err := accrueMember(ctx, db, memberID, upTo, actor, false)
+	return len(posted), err
+}
+
+// AccruedCharge is one period of a recurring charge that accrual posted, or
+// would post.
+type AccruedCharge struct {
+	RecurringChargeID int64
+	Name              string
+	Period            date.Date
+	Amount            money.Cents // positive: what the member is charged
+}
+
+// accrueMember posts a member's missing recurring charges up to upTo, or
+// with dryRun only works out which they are, and returns them.
+func accrueMember(ctx context.Context, db *sql.DB, memberID int64, upTo date.Date, actor string, dryRun bool) ([]AccruedCharge, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	defer tx.Rollback()
 	q := New(tx)
 
 	intervals, err := Intervals(ctx, q, memberID)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	recurring, err := q.RecurringChargesOfMember(ctx, memberID)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	chargedRows, err := q.ChargedPeriods(ctx, memberID)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	charged := map[membership.Key]bool{}
 	for _, c := range chargedRows {
@@ -153,17 +185,25 @@ func Accrue(ctx context.Context, db *sql.DB, memberID int64, upTo date.Date, act
 		charged[membership.Key{RecurringID: c.RecurringChargeID.Int64, Period: *c.Period}] = true
 	}
 
-	accounts, err := LoadAccounts(ctx, q)
-	if err != nil {
-		return 0, err
-	}
 	byID := map[int64]RecurringCharge{}
 	for _, r := range recurring {
 		byID[r.ID] = r
 	}
+	planned := membership.PlanCharges(intervals, Recurring(recurring), upTo, charged)
+	if dryRun || len(planned) == 0 {
+		out := make([]AccruedCharge, len(planned))
+		for i, c := range planned {
+			out[i] = AccruedCharge{RecurringChargeID: c.RecurringID, Name: byID[c.RecurringID].Name, Period: c.Period, Amount: -c.Amount}
+		}
+		return out, nil
+	}
+	accounts, err := LoadAccounts(ctx, q)
+	if err != nil {
+		return nil, err
+	}
 
-	posted := 0
-	for _, c := range membership.PlanCharges(intervals, Recurring(recurring), upTo, charged) {
+	var posted []AccruedCharge
+	for _, c := range planned {
 		r, amount := byID[c.RecurringID], -c.Amount
 		description := r.Name + " " + string(c.Period)
 		debit := ledger.Debit(accounts[ledger.Receivables], amount).For(memberID)
@@ -174,12 +214,12 @@ func Accrue(ctx context.Context, db *sql.DB, memberID int64, upTo date.Date, act
 				MemberID: memberID, IssuedOn: c.Period, DueOn: date.DaysAfter(c.Period, DefaultDueDays),
 			})
 			if err != nil {
-				return 0, err
+				return nil, err
 			}
 			if err := q.SetInvoiceReference(ctx, SetInvoiceReferenceParams{
 				Reference: optional(reference.ForInvoice(inv)), ID: inv,
 			}); err != nil {
-				return 0, err
+				return nil, err
 			}
 			debit = debit.On(inv)
 		}
@@ -190,10 +230,10 @@ func Accrue(ctx context.Context, db *sql.DB, memberID int64, upTo date.Date, act
 			Lines: []ledger.Line{debit, ledger.Credit(r.IncomeAccountID, amount)},
 		})
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
 		if ok {
-			posted++
+			posted = append(posted, AccruedCharge{RecurringChargeID: r.ID, Name: r.Name, Period: c.Period, Amount: amount})
 		}
 	}
 	return posted, tx.Commit()

@@ -1,6 +1,10 @@
 package i18n
 
-import "github.com/HacklabJKL/kilta/internal/membership"
+import (
+	"strconv"
+
+	"github.com/HacklabJKL/kilta/internal/membership"
+)
 
 var fi = Messages{
 	LanguageName: "Suomi",
@@ -80,6 +84,84 @@ var fi = Messages{
 
 	Months: [12]string{"tammikuu", "helmikuu", "maaliskuu", "huhtikuu", "toukokuu", "kesäkuu",
 		"heinäkuu", "elokuu", "syyskuu", "lokakuu", "marraskuu", "joulukuu"},
+
+	// Member management
+	FeeName:            "Jäsenmaksu",
+	AddMember:          "Lisää jäsen",
+	NewMember:          "Uusi jäsen",
+	NewMemberHelp:      "Nimi riittää. Hakija ei ole vielä jäsen, eikä häntä laskuteta ennen kuin hän liittyy. Maksu alkaa oletuksena liittymistä seuraavan kuun alusta.",
+	FirstNames:         "Etunimet",
+	LastName:           "Sukunimi",
+	Nick:               "Nimimerkki",
+	Email:              "Sähköposti",
+	Phone:              "Puhelin",
+	LanguageLabel:      "Kieli",
+	LabDefault:         "Yhdistyksen oletus",
+	Municipality:       "Kotikunta",
+	BirthYear:          "Syntymävuosi",
+	Notes:              "Muistiinpanot",
+	JoinedOn:           "Liittynyt",
+	StatusLabel:        "Tila",
+	MonthlyFee:         "Jäsenmaksu kuukaudessa",
+	FeeStartsOn:        "Maksu alkaen",
+	Save:               "Tallenna",
+	Manage:             "Hallinta",
+	EditDetails:        "Muokkaa tietoja",
+	ChangeStatus:       "Muuta tilaa",
+	StatusHelp:         "Jäsen-tila aloittaa jäsenyyden annettuna päivänä, muut tilat päättävät sen. Tyhjä päivä on tämä päivä. Päättymispäivälle osuva maksu veloitetaan vielä.",
+	ChangeFee:          "Muuta maksua",
+	FeeHelp:            "Jo veloitetut maksut pysyvät ennallaan. Uusi summa koskee ensimmäistä veloittamatonta kertaa alkaen annetusta päivästä.",
+	FeeAmount:          "Summa kerralta",
+	EffectiveFrom:      "Alkaen",
+	WhichCharge:        "Mikä maksu",
+	Note:               "Huomautus",
+	RecordPayment:      "Kirjaa maksu",
+	PaymentPlaceholder: "Käteinen, tilisiirto…",
+	NoInvoice:          "Ei mikään lasku",
+	Adjustment:         "Oikaisu",
+	AdjustmentHelp:     "Positiivinen summa on jäsenen hyväksi (esim. alennus tai luottotappio), negatiivinen lisää velkaa. Vastatili on oletuksena jäsenmaksutuotot.",
+	OtherAccount:       "Vastatili",
+	ReverseEntry:       "Peru kirjaus",
+	ReverseHelp:        "Kirjauksia ei muokata eikä poisteta: peruminen tekee vastakkaisen kirjauksen. Perutun kuukausimaksun kuukautta ei veloiteta uudelleen.",
+	Entry:              "Kirjaus",
+	Reason:             "Syy",
+	History:            "Muutoshistoria",
+	NoHistory:          "Ei vielä muutoksia.",
+	When:               "Milloin",
+	Who:                "Kuka",
+	Action: func(a string) string {
+		switch a {
+		case "create":
+			return "Lisätty"
+		case "update":
+			return "Tiedot"
+		case "status":
+			return "Tila"
+		case "fee":
+			return "Maksu"
+		case "entry":
+			return "Kirjaus"
+		case "reverse":
+			return "Peruminen"
+		}
+		return a
+	},
+	Every: func(n int64) string {
+		switch n {
+		case 1:
+			return "kuukausittain"
+		case 12:
+			return "vuosittain"
+		}
+		return "joka " + strconv.FormatInt(n, 10) + ". kuukausi"
+	},
+	NotSaved:         func(reason string) string { return "Ei tallennettu: " + reason },
+	ChangedMeanwhile: "Joku muu muutti jäsentä sillä välin. Mitään ei tallennettu: tarkista tiedot alta ja yritä uudelleen.",
+	BadAmount:        func(in string) string { return "”" + in + "” ei ole summa euroina." },
+	BadDate:          func(in string) string { return "”" + in + "” ei ole päivämäärä." },
+	NotANumber:       func(in string) string { return "”" + in + "” ei kelpaa." },
+	NameRequired:     "Anna etunimet, sukunimi tai molemmat.",
+	PaymentPositive:  "Maksun on oltava positiivinen. Palautus kirjataan oikaisuna.",
 }
 
 var en = Messages{
@@ -160,4 +242,82 @@ var en = Messages{
 
 	Months: [12]string{"January", "February", "March", "April", "May", "June",
 		"July", "August", "September", "October", "November", "December"},
+
+	// Member management
+	FeeName:            "Membership",
+	AddMember:          "Add member",
+	NewMember:          "New member",
+	NewMemberHelp:      "A name is enough. An applicant is not a member yet and is not charged until they join. The fee starts on the 1st of the month after joining unless you say otherwise.",
+	FirstNames:         "First names",
+	LastName:           "Last name",
+	Nick:               "Nick",
+	Email:              "Email",
+	Phone:              "Phone",
+	LanguageLabel:      "Language",
+	LabDefault:         "The lab's default",
+	Municipality:       "Municipality",
+	BirthYear:          "Birth year",
+	Notes:              "Notes",
+	JoinedOn:           "Joined on",
+	StatusLabel:        "Status",
+	MonthlyFee:         "Monthly fee",
+	FeeStartsOn:        "Fee starts on",
+	Save:               "Save",
+	Manage:             "Manage",
+	EditDetails:        "Edit details",
+	ChangeStatus:       "Change status",
+	StatusHelp:         "Becoming a member starts a membership on the day; the other statuses end it. An empty date is today. A charge falling on the last day is still charged.",
+	ChangeFee:          "Change fee",
+	FeeHelp:            "Charges already posted keep their amount. The new amount applies from the first period not yet charged on or after the day given.",
+	FeeAmount:          "Amount each time",
+	EffectiveFrom:      "From",
+	WhichCharge:        "Which charge",
+	Note:               "Note",
+	RecordPayment:      "Record a payment",
+	PaymentPlaceholder: "Cash, bank transfer…",
+	NoInvoice:          "No particular invoice",
+	Adjustment:         "Adjustment",
+	AdjustmentHelp:     "A positive amount is in the member's favour (a discount, a write-off), a negative one adds to what they owe. The other side is membership fee income unless you pick another account.",
+	OtherAccount:       "Other account",
+	ReverseEntry:       "Reverse an entry",
+	ReverseHelp:        "Entries are never edited or deleted: reversing posts an opposite entry. A reversed monthly charge is not charged again.",
+	Entry:              "Entry",
+	Reason:             "Reason",
+	History:            "History",
+	NoHistory:          "No changes yet.",
+	When:               "When",
+	Who:                "Who",
+	Action: func(a string) string {
+		switch a {
+		case "create":
+			return "Added"
+		case "update":
+			return "Details"
+		case "status":
+			return "Status"
+		case "fee":
+			return "Fee"
+		case "entry":
+			return "Entry"
+		case "reverse":
+			return "Reversal"
+		}
+		return a
+	},
+	Every: func(n int64) string {
+		switch n {
+		case 1:
+			return "monthly"
+		case 12:
+			return "yearly"
+		}
+		return "every " + strconv.FormatInt(n, 10) + " months"
+	},
+	NotSaved:         func(reason string) string { return "Not saved: " + reason },
+	ChangedMeanwhile: "Someone else changed this member in the meantime. Nothing was saved: check the details below and try again.",
+	BadAmount:        func(in string) string { return "“" + in + "” is not an amount in euros." },
+	BadDate:          func(in string) string { return "“" + in + "” is not a date." },
+	NotANumber:       func(in string) string { return "“" + in + "” will not do." },
+	NameRequired:     "Give first names, a last name, or both.",
+	PaymentPositive:  "A payment must be positive. Record a refund as an adjustment.",
 }

@@ -23,6 +23,7 @@
 #   KILTA_OIDC_ISSUER, KILTA_OIDC_CLIENT_ID,
 #   KILTA_OIDC_CLIENT_SECRET,
 #   KILTA_OIDC_API_CLIENTS (optional)          the lab's sign-in
+#   KILTA_ACCRUE=1 (optional)                  post recurring charges daily
 #
 # Everything in the bucket lives under kilta/, one folder per database file.
 set -eu
@@ -97,4 +98,8 @@ if [ -n "${KILTA_LAB_SLUG:-}" ] && [ -n "${KILTA_OIDC_ISSUER:-}" ]; then
 fi
 
 kilta lab list
-exec litestream replicate -config "$config" -exec "kilta serve -addr :${PORT:-8080}"
+accrue=""
+if [ "${KILTA_ACCRUE:-}" = 1 ]; then
+	accrue=" -accrue"
+fi
+exec litestream replicate -config "$config" -exec "kilta serve -addr :${PORT:-8080}$accrue"

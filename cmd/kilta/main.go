@@ -7,6 +7,7 @@
 //	kilta link SLUG MEMBER SUBJECT      link a sign-in to a member
 //	kilta grant SLUG MEMBER ROLE        give a member a role here
 //	kilta seed SLUG                     fill a lab with obviously fake demo members
+//	kilta accrue [-dry] SLUG            post missing recurring charges
 //
 // Every command reads and writes the databases in the directory given by
 // KILTA_DATA (default ./data). The server signs session cookies with
@@ -38,13 +39,14 @@ import (
 )
 
 const usage = `usage:
-  kilta serve [-addr :8080] [-dev-open]
+  kilta serve [-addr :8080] [-dev-open] [-accrue]
   kilta lab add [-lang fi] [-tz Europe/Helsinki] SLUG NAME HOST...
   kilta lab signin [-scopes ...] [-board-roles board] [-api-clients ...] SLUG ISSUER CLIENT_ID
   kilta lab list
   kilta link SLUG MEMBER_ID SUBJECT
   kilta grant SLUG MEMBER_ID ROLE
-  kilta seed SLUG`
+  kilta seed SLUG
+  kilta accrue [-dry] [-upto YYYY-MM-DD] SLUG`
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -87,6 +89,8 @@ func run(ctx context.Context, args []string) error {
 		return grant(ctx, labs, args[1:])
 	case len(args) == 2 && args[0] == "seed":
 		return seed(ctx, labs, args[1])
+	case args[0] == "accrue":
+		return accrue(ctx, labs, args[1:])
 	}
 	return errors.New(usage)
 }
@@ -95,6 +99,7 @@ func serve(ctx context.Context, labs *lab.Registry, args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	addr := fs.String("addr", ":8080", "address to listen on")
 	devOpen := fs.Bool("dev-open", false, "treat every request as the board (local development only)")
+	accrueDaily := fs.Bool("accrue", false, "post missing recurring charges at start and then daily, for every lab")
 	fs.Parse(args)
 
 	secret, err := sessionSecret(*devOpen)
@@ -112,6 +117,9 @@ func serve(ctx context.Context, labs *lab.Registry, args []string) error {
 	}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
+	if *accrueDaily {
+		go accrueEveryDay(ctx, labs)
+	}
 	slog.Info("listening", "addr", *addr)
 
 	select {

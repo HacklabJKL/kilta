@@ -24,6 +24,8 @@ type MemberView struct {
 	// The member's account, newest first, each line with the balance after it.
 	Ledger   []LedgerLine
 	Invoices []InvoiceLine
+	// The board's forms; nil for anyone else.
+	Board *BoardView
 }
 
 // LedgerLine is one line of the member's account.
@@ -153,6 +155,9 @@ templ MemberPage(m MemberView) {
 					</tbody>
 				</table>
 			</div>
+		}
+		if m.Board != nil {
+			@boardTools(*m.Board)
 		}
 	}
 }

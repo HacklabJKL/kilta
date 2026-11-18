@@ -96,6 +96,60 @@ type Messages struct {
 
 	// Formats
 	Months [12]string // nominative month names
+
+	// Member management
+	FeeName            string // what a new membership fee is called on statements
+	AddMember          string
+	NewMember          string
+	NewMemberHelp      string
+	FirstNames         string
+	LastName           string
+	Nick               string
+	Email              string
+	Phone              string
+	LanguageLabel      string
+	LabDefault         string
+	Municipality       string
+	BirthYear          string
+	Notes              string
+	JoinedOn           string
+	StatusLabel        string
+	MonthlyFee         string
+	FeeStartsOn        string
+	Save               string
+	Manage             string
+	EditDetails        string
+	ChangeStatus       string
+	StatusHelp         string
+	ChangeFee          string
+	FeeHelp            string
+	FeeAmount          string
+	EffectiveFrom      string
+	WhichCharge        string
+	Note               string
+	RecordPayment      string
+	PaymentPlaceholder string
+	NoInvoice          string
+	Adjustment         string
+	AdjustmentHelp     string
+	OtherAccount       string
+	ReverseEntry       string
+	ReverseHelp        string
+	Entry              string
+	Reason             string
+	History            string
+	NoHistory          string
+	When               string
+	Who                string
+	Action             func(action string) string // as recorded in member_change
+	Every              func(months int64) string
+	NotSaved           func(reason string) string
+	ChangedMeanwhile   string
+	BadAmount          func(input string) string
+	BadDate            func(input string) string
+	NotANumber         func(input string) string
+	NameRequired       string
+	PaymentPositive    string
 }
 
 // For returns the messages in a language, Finnish if it is not one we have.

@@ -1,0 +1,312 @@
+package views
+
+import (
+	"context"
+	"strconv"
+	"time"
+
+	"github.com/HacklabJKL/kilta/internal/date"
+	"github.com/HacklabJKL/kilta/internal/i18n"
+	"github.com/HacklabJKL/kilta/internal/lab"
+	"github.com/HacklabJKL/kilta/internal/membership"
+)
+
+// BoardView is what the board's forms on a member's page need.
+type BoardView struct {
+	ID      int64
+	Version int64 // sent back with each form, so a stale one is refused
+	Status  membership.Status
+	// Why the last form was not saved; empty if it was, or none was sent.
+	Problem  string
+	Today    date.Date
+	Details  DetailsForm
+	Charges  []Option // recurring charges still running
+	Accounts []Option // the other side of an adjustment
+	Invoices []Option // open invoices, for a payment
+	Entries  []Option // entries that can still be reversed, newest first
+	History  []HistoryLine
+}
+
+// DetailsForm is a member's details as the form shows them.
+type DetailsForm struct {
+	FirstNames, LastName, Nick, Email, Phone, Language, Municipality, BirthYear, JoinedOn, Notes string
+}
+
+// NewMemberForm is the new member form, filled in again after a problem.
+type NewMemberForm struct {
+	FirstNames, LastName, Nick, Email, Phone, Language, Municipality, BirthYear, Notes string
+	Status, JoinedOn, Fee, FeeStartsOn                                               string
+}
+
+// Option is one choice in a select.
+type Option struct {
+	Value    int64
+	Label    string
+	Selected bool
+}
+
+// HistoryLine is one change made to a member.
+type HistoryLine struct {
+	At     time.Time
+	Actor  string
+	Action string
+	Detail string // JSON, as recorded
+}
+
+func memberPath(id int64, action string) string {
+	return "/members/" + strconv.FormatInt(id, 10) + "/" + action
+}
+
+// when is an instant as the lab's clock showed it.
+func when(ctx context.Context, t time.Time) string {
+	loc := time.UTC
+	if l := lab.FromContext(ctx); l != nil && l.Location != nil {
+		loc = l.Location
+	}
+	return i18n.Date(ctx, date.On(t, loc)) + " " + t.In(loc).Format("15:04")
+}
+
+var formStyle = templ.NewOnceHandle()
+
+// The forms share one style, sent once per page.
+templ formStyles() {
+	@formStyle.Once() {
+		<style>
+			@scope (.board) {
+				:scope.manage { margin-top: 2.5rem; border-top: 2px solid var(--ink); }
+				details {
+					background: var(--card); border: 1px solid var(--rule); border-radius: 5px;
+					padding: 0.6rem 1rem; margin: 0.6rem 0;
+				}
+				summary { cursor: pointer; font-weight: 600; }
+				form { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 0.75rem 1rem; margin: 0.8rem 0 0.4rem; }
+				label { display: flex; flex-direction: column; font-size: 0.8rem; color: var(--soft); gap: 0.2rem; }
+				label.wide, p.help, .actions { grid-column: 1 / -1; }
+				input, select, textarea {
+					font: inherit; font-size: 0.95rem; color: var(--ink); background: var(--bg);
+					border: 1px solid var(--rule); border-radius: 4px; padding: 0.35rem 0.5rem; min-width: 0;
+				}
+				p.help { margin: 0; font-size: 0.85rem; color: var(--soft); }
+				button {
+					font: inherit; padding: 0.4rem 1rem; border-radius: 5px; cursor: pointer;
+					border: 1px solid var(--accent); background: var(--accent); color: var(--card);
+				}
+				.problem {
+					border: 1px solid var(--debt); color: var(--debt); background: var(--card);
+					border-radius: 5px; padding: 0.6rem 1rem; margin: 1rem 0;
+				}
+				td.detail { font-family: var(--mono); font-size: 0.8rem; word-break: break-word; }
+			}
+		</style>
+	}
+}
+
+templ problem(msg string) {
+	if msg != "" {
+		<p class="problem" role="alert">{ msg }</p>
+	}
+}
+
+templ dateInput(name, value string) {
+	<input type="date" name={ name } value={ value }/>
+}
+
+templ moneyInput(name string, required bool) {
+	<input type="text" name={ name } inputmode="decimal" autocomplete="off" required?={ required } placeholder="0,00"/>
+}
+
+templ optionList(options []Option) {
+	for _, o := range options {
+		<option value={ strconv.FormatInt(o.Value, 10) } selected?={ o.Selected }>{ o.Label }</option>
+	}
+}
+
+templ version(v int64) {
+	<input type="hidden" name="version" value={ strconv.FormatInt(v, 10) }/>
+}
+
+// detailFields are the fields a member's details are made of, shared by the
+// new member form and the edit form.
+templ detailFields(d DetailsForm) {
+	<label>{ i18n.T(ctx).FirstNames }<input name="firstNames" value={ d.FirstNames } autocomplete="off"/></label>
+	<label>{ i18n.T(ctx).LastName }<input name="lastName" value={ d.LastName } autocomplete="off"/></label>
+	<label>{ i18n.T(ctx).Nick }<input name="nick" value={ d.Nick } autocomplete="off"/></label>
+	<label>{ i18n.T(ctx).Email }<input type="email" name="email" value={ d.Email } autocomplete="off"/></label>
+	<label>{ i18n.T(ctx).Phone }<input type="tel" name="phone" value={ d.Phone } autocomplete="off"/></label>
+	<label>
+		{ i18n.T(ctx).LanguageLabel }
+		<select name="language">
+			<option value="">{ i18n.T(ctx).LabDefault }</option>
+			for _, l := range i18n.Languages {
+				<option value={ string(l) } selected?={ d.Language == string(l) }>{ i18n.For(l).LanguageName }</option>
+			}
+		</select>
+	</label>
+	<label>{ i18n.T(ctx).Municipality }<input name="municipality" value={ d.Municipality } autocomplete="off"/></label>
+	<label>{ i18n.T(ctx).BirthYear }<input name="birthYear" value={ d.BirthYear } inputmode="numeric" autocomplete="off"/></label>
+	<label class="wide">{ i18n.T(ctx).Notes }<textarea name="notes" rows="3">{ d.Notes }</textarea></label>
+}
+
+// boardTools are the board's forms at the foot of a member's page.
+templ boardTools(b BoardView) {
+	<section class="board manage" id="manage">
+		@formStyles()
+		<h2>{ i18n.T(ctx).Manage }</h2>
+		@problem(b.Problem)
+		<details>
+			<summary>{ i18n.T(ctx).RecordPayment }</summary>
+			<form method="post" action={ templ.SafeURL(memberPath(b.ID, "payment")) }>
+				<label>{ i18n.T(ctx).Amount }@moneyInput("amount", true)</label>
+				<label>{ i18n.T(ctx).Date }@dateInput("date", string(b.Today))</label>
+				<label>{ i18n.T(ctx).Description }<input name="description" placeholder={ i18n.T(ctx).PaymentPlaceholder }/></label>
+				if len(b.Invoices) > 0 {
+					<label>
+						{ i18n.T(ctx).Invoice }
+						<select name="invoice">
+							<option value="">{ i18n.T(ctx).NoInvoice }</option>
+							@optionList(b.Invoices)
+						</select>
+					</label>
+				}
+				<div class="actions"><button type="submit">{ i18n.T(ctx).RecordPayment }</button></div>
+			</form>
+		</details>
+		<details>
+			<summary>{ i18n.T(ctx).Adjustment }</summary>
+			<form method="post" action={ templ.SafeURL(memberPath(b.ID, "adjustment")) }>
+				<p class="help">{ i18n.T(ctx).AdjustmentHelp }</p>
+				<label>{ i18n.T(ctx).Amount }@moneyInput("amount", true)</label>
+				<label>{ i18n.T(ctx).Date }@dateInput("date", string(b.Today))</label>
+				<label>{ i18n.T(ctx).Description }<input name="description" required/></label>
+				<label>
+					{ i18n.T(ctx).OtherAccount }
+					<select name="account">
+						@optionList(b.Accounts)
+					</select>
+				</label>
+				<div class="actions"><button type="submit">{ i18n.T(ctx).Save }</button></div>
+			</form>
+		</details>
+		if len(b.Entries) > 0 {
+			<details>
+				<summary>{ i18n.T(ctx).ReverseEntry }</summary>
+				<form method="post" action={ templ.SafeURL(memberPath(b.ID, "reverse")) }>
+					<p class="help">{ i18n.T(ctx).ReverseHelp }</p>
+					<label class="wide">
+						{ i18n.T(ctx).Entry }
+						<select name="entry" required>
+							@optionList(b.Entries)
+						</select>
+					</label>
+					<label>{ i18n.T(ctx).Date }@dateInput("date", string(b.Today))</label>
+					<label>{ i18n.T(ctx).Reason }<input name="description"/></label>
+					<div class="actions"><button type="submit">{ i18n.T(ctx).ReverseEntry }</button></div>
+				</form>
+			</details>
+		}
+		<details>
+			<summary>{ i18n.T(ctx).ChangeFee }</summary>
+			<form method="post" action={ templ.SafeURL(memberPath(b.ID, "fee")) }>
+				@version(b.Version)
+				<p class="help">{ i18n.T(ctx).FeeHelp }</p>
+				if len(b.Charges) > 1 {
+					<label class="wide">
+						{ i18n.T(ctx).WhichCharge }
+						<select name="charge" required>
+							@optionList(b.Charges)
+						</select>
+					</label>
+				}
+				<label>{ i18n.T(ctx).FeeAmount }@moneyInput("amount", true)</label>
+				<label>{ i18n.T(ctx).EffectiveFrom }@dateInput("from", string(b.Today))</label>
+				<label>{ i18n.T(ctx).Note }<input name="note"/></label>
+				<div class="actions"><button type="submit">{ i18n.T(ctx).ChangeFee }</button></div>
+			</form>
+		</details>
+		<details>
+			<summary>{ i18n.T(ctx).ChangeStatus }</summary>
+			<form method="post" action={ templ.SafeURL(memberPath(b.ID, "status")) }>
+				@version(b.Version)
+				<p class="help">{ i18n.T(ctx).StatusHelp }</p>
+				<label>
+					{ i18n.T(ctx).StatusLabel }
+					<select name="status">
+						for _, s := range []membership.Status{membership.Active, membership.Paused, membership.Unpaid, membership.Former} {
+							if s != b.Status {
+								<option value={ string(s) }>{ i18n.T(ctx).Status(s) }</option>
+							}
+						}
+					</select>
+				</label>
+				<label>{ i18n.T(ctx).Date }@dateInput("on", "")</label>
+				<div class="actions"><button type="submit">{ i18n.T(ctx).ChangeStatus }</button></div>
+			</form>
+		</details>
+		<details>
+			<summary>{ i18n.T(ctx).EditDetails }</summary>
+			<form method="post" action={ templ.SafeURL(memberPath(b.ID, "details")) }>
+				@version(b.Version)
+				@detailFields(b.Details)
+				<label>{ i18n.T(ctx).JoinedOn }@dateInput("joinedOn", b.Details.JoinedOn)</label>
+				<div class="actions"><button type="submit">{ i18n.T(ctx).Save }</button></div>
+			</form>
+		</details>
+		<h2>{ i18n.T(ctx).History }</h2>
+		if len(b.History) == 0 {
+			<div class="empty">{ i18n.T(ctx).NoHistory }</div>
+		} else {
+			<div class="scroll">
+				<table>
+					<thead>
+						<tr>
+							<th>{ i18n.T(ctx).When }</th>
+							<th>{ i18n.T(ctx).Who }</th>
+							<th>{ i18n.T(ctx).Kind }</th>
+							<th>{ i18n.T(ctx).Description }</th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, h := range b.History {
+							<tr>
+								<td class="muted">{ when(ctx, h.At) }</td>
+								<td>{ h.Actor }</td>
+								<td>{ i18n.T(ctx).Action(h.Action) }</td>
+								<td class="detail">{ h.Detail }</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+	</section>
+}
+
+// NewMemberPage is the form for adding a member or an applicant.
+templ NewMemberPage(f NewMemberForm, msg string) {
+	@Layout(i18n.T(ctx).NewMember) {
+		<p><a href="/">← { i18n.T(ctx).AllMembers }</a></p>
+		<section class="board">
+			@formStyles()
+			<h2>{ i18n.T(ctx).NewMember }</h2>
+			@problem(msg)
+			<form method="post" action="/members">
+				@detailFields(DetailsForm{
+					FirstNames: f.FirstNames, LastName: f.LastName, Nick: f.Nick, Email: f.Email, Phone: f.Phone,
+					Language: f.Language, Municipality: f.Municipality, BirthYear: f.BirthYear, Notes: f.Notes,
+				})
+				<label>
+					{ i18n.T(ctx).StatusLabel }
+					<select name="status">
+						<option value={ string(membership.Active) } selected?={ f.Status != string(membership.Applicant) }>{ i18n.T(ctx).Status(membership.Active) }</option>
+						<option value={ string(membership.Applicant) } selected?={ f.Status == string(membership.Applicant) }>{ i18n.T(ctx).Status(membership.Applicant) }</option>
+					</select>
+				</label>
+				<label>{ i18n.T(ctx).JoinedOn }@dateInput("joinedOn", f.JoinedOn)</label>
+				<label>{ i18n.T(ctx).MonthlyFee }<input type="text" name="fee" value={ f.Fee } inputmode="decimal" autocomplete="off" placeholder="0,00"/></label>
+				<label>{ i18n.T(ctx).FeeStartsOn }@dateInput("feeStartsOn", f.FeeStartsOn)</label>
+				<p class="help">{ i18n.T(ctx).NewMemberHelp }</p>
+				<div class="actions"><button type="submit">{ i18n.T(ctx).AddMember }</button></div>
+			</form>
+		</section>
+	}
+}
