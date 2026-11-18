@@ -40,3 +40,9 @@ td.num { text-align: right; font-variant-numeric: tabular-nums; font-family: var
   padding: 2rem; text-align: center; color: var(--soft); background: var(--card);
   border: 1px solid var(--rule); border-radius: 5px;
 }
+
+/* Text for screen readers only. Its parent should be positioned, so it does
+   not widen a scrolling box. */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.scroll { position: relative; }
+th.num { text-align: right; }

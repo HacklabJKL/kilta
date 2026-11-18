@@ -107,10 +107,14 @@ func membersPage(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, err)
 		return
 	}
-	fees, err := labdb.MonthlyFeeByMember(ctx, l.Q, l.Today())
+	recurring, err := l.Q.AllRecurringCharges(ctx)
 	if err != nil {
 		serverError(w, r, err)
 		return
+	}
+	charges := map[int64][]labdb.RecurringCharge{}
+	for _, c := range recurring {
+		charges[c.MemberID] = append(charges[c.MemberID], c)
 	}
 	status, err := labdb.StatusByMember(ctx, l.Q)
 	if err != nil {
@@ -118,6 +122,7 @@ func membersPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	today := l.Today()
 	out := make([]views.MemberRow, len(rows))
 	sum := views.MemberSummary{Count: len(rows)}
 	for i, row := range rows {
@@ -125,27 +130,61 @@ func membersPage(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			s = membership.Applicant
 		}
-		balance, fee := row.BalanceCents, fees[row.ID]
+		// Since when someone owes and how far their fees are paid come from
+		// allocating their payments, so each member's account is read. A
+		// lab's members are few enough for that.
+		acc, err := labdb.LoadMemberAccount(ctx, l.Q, row.ID)
+		if err != nil {
+			serverError(w, r, err)
+			return
+		}
+		rec := labdb.Recurring(charges[row.ID])
+		fee := membership.MonthlyFee(rec, today)
+		money := acc.Summarise(rec, today, s == membership.Active)
 		out[i] = views.MemberRow{
-			ID:         row.ID,
-			Name:       labdb.DisplayName(row.FirstNames, row.LastName),
-			Nick:       row.Nick.String,
-			Reference:  row.Reference.String,
-			Status:     s,
-			Fee:        fee,
-			Balance:    balance,
-			MonthsOwed: membership.MonthsOwed(balance, fee),
-			ChargedTo:  row.LastChargedPeriod,
+			ID:          row.ID,
+			Name:        labdb.DisplayName(row.FirstNames, row.LastName),
+			Nick:        row.Nick.String,
+			Reference:   row.Reference.String,
+			Status:      s,
+			Fee:         fee,
+			Balance:     acc.Balance,
+			UnpaidSince: money.UnpaidSince,
+			PaidThrough: money.PaidThrough,
+			NotDueYet:   notDueYet(acc, today),
 		}
 		if s == membership.Active {
 			sum.Monthly += fee
 		}
-		if balance < 0 {
-			sum.InDebt++
-			sum.Outstanding += balance
+		switch {
+		case acc.Balance < 0:
+			sum.OweMoney++
+			sum.Owed -= acc.Balance
+		case acc.Balance > 0:
+			sum.PaidAhead += acc.Balance
 		}
 	}
 	render(w, r, views.MembersPage(out, sum))
+}
+
+// notDueYet reports whether everything a member owes is on invoices that are
+// not due yet.
+func notDueYet(acc labdb.MemberAccount, today date.Date) bool {
+	if len(acc.Allocated.Open) == 0 {
+		return false
+	}
+	for _, o := range acc.Allocated.Open {
+		due := date.Date("")
+		for _, inv := range acc.Invoices {
+			if inv.ID == o.InvoiceID {
+				due = inv.DueOn
+			}
+		}
+		if o.InvoiceID == 0 || due < today {
+			return false
+		}
+	}
+	return true
 }
 
 // memberPage serves one part of a member's page. The board may open one of
@@ -224,31 +263,13 @@ func showMember(w http.ResponseWriter, r *http.Request, id int64, page, do, prob
 		JoinedOn:      m.JoinedOn,
 		Fee:           membership.MonthlyFee(labdb.Recurring(charges), l.Today()),
 	}
-	// The member's lines on the receivables account. Shown from the member's
-	// side, like a bank account: a credit adds to their balance, a debit
-	// takes from it. The running balance adds up oldest first; the page
-	// shows newest first.
-	for _, e := range account.Lines {
-		amount := e.CreditCents - e.DebitCents
-		view.Balance += amount
-		description := e.LineDescription.String
-		if description == "" {
-			description = e.Description
-		}
-		if e.Period != nil {
-			description = e.ChargeName.String + " · " + periodLabel(ctx, *e.Period, e.EveryMonths.Int64)
-		}
-		kind := "credit"
-		if e.DebitCents > 0 {
-			kind = "debit"
-		}
-		view.Ledger = append(view.Ledger, views.LedgerLine{
-			Entry: e.EntryID, Date: e.EntryDate, Kind: kind, Description: description,
-			Invoice: e.InvoiceID.Int64, Amount: amount, After: view.Balance,
-		})
+	isBoard := false
+	if v := auth.FromContext(ctx); v != nil && v.Board {
+		isBoard = true
 	}
-	slices.Reverse(view.Ledger)
-	view.Charged, view.Paid = account.Charged, account.Paid
+	view.Ledger = statementLines(ctx, account, isBoard)
+	view.Balance, view.Charged, view.Paid = account.Balance, account.Charged, account.Paid
+	view.Money = summaryOf(account.Summarise(labdb.Recurring(charges), l.Today(), view.Status == membership.Active))
 	for _, inv := range account.Invoices {
 		view.Invoices = append(view.Invoices, views.InvoiceLine{
 			ID: inv.ID, IssuedOn: inv.IssuedOn, DueOn: inv.DueOn, Reference: inv.Reference.String,
@@ -265,8 +286,12 @@ func showMember(w http.ResponseWriter, r *http.Request, id int64, page, do, prob
 			return
 		}
 		view.Email, view.Phone = m.Email.String, m.Phone.String
-		if slices.Contains(views.Doable, do) && (do != views.DoReverse || len(view.Board.Entries) > 0) {
+		if slices.Contains(views.Doable, do) {
 			view.Do = do
+		}
+		if err := pickFor(r, &view); err != nil {
+			serverError(w, r, err)
+			return
 		}
 		// A door access form that was refused says why above the form.
 		if (view.Do == views.DoCredential || view.Do == views.DoCapability) && view.Door.Error != "" {

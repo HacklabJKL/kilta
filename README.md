@@ -86,6 +86,16 @@ member's history. Changes to details, status and fees raise the member's
 (`If-Match: "4"`) is refused with nothing changed if someone else got there
 first. Ledger entries only append, so they neither check nor raise it.
 
+On the member page the money reads like a bank statement, without
+bookkeeping words: "Owes €60.00, unpaid since 1 Sep", lines that name
+themselves ("Membership fee · November 2026", "Payment received") with the
+balance after each in words. The board acts on the things themselves: picks
+fees on the statement to cancel, write off or discount; refunds, undoes or
+moves a payment from its own line; cancels or writes off what is open on an
+invoice; and matches a payment the bank import could not place. An extra
+charge, a payment by hand and the treasurer's own entry (picking the
+account) are the only free-standing money actions.
+
 Kilta keeps the member-related books, not a lab's whole accounting: no VAT,
 no closing of financial years. The journal is meant to be exported to the
 lab's own bookkeeping.

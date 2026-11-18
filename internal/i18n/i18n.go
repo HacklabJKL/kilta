@@ -64,33 +64,24 @@ type Messages struct {
 
 	// Member list
 	FeesPerMonth string
-	InDebt       string
-	Outstanding  string
 	NoMembers    string
 	Name         string
 	Reference    string
 	Fee          string
-	Balance      string
-	MonthsOwed   string
-	ChargedTo    string
 
 	// Member page
 	AllMembers      string
 	Joined          func(on string) string
 	OldReference    func(ref string) string
-	ChargedTotal    string
-	PaidTotal       string
 	Ledger          string
 	NoLedgerEntries string
 	Date            string
 	Kind            string
 	Description     string
 	Amount          string
-	EntryKind       func(kind string) string // "debit" or "credit"
 	Invoices        string
 	Invoice         string
 	Due             string
-	Open            string
 	InvoicePaid     string
 	Status          func(membership.Status) string
 
@@ -130,12 +121,8 @@ type Messages struct {
 	RecordPayment      string
 	PaymentPlaceholder string
 	NoInvoice          string
-	Adjustment         string
-	AdjustmentHelp     string
+	AdjustmentHelp     string // for the treasurer's other entry
 	OtherAccount       string
-	ReverseEntry       string
-	ReverseHelp        string
-	Entry              string
 	Reason             string
 	History            string
 	NoHistory          string
@@ -260,6 +247,108 @@ type Messages struct {
 	OpenInvoices        string
 	AllEntries          func(n int) string
 	DoorSummary         func(active int, opens bool) string // active credentials; whether door.unlock is in force
+
+	// Money: the summary. Never a signed balance: who owes whom, in words.
+	Owes           string
+	YouOwe         string
+	PaidAhead      string
+	YouPaidAhead   string
+	AllPaid        string
+	UnpaidSince    string
+	PaidThrough    string
+	PaidThroughEnd func(month string) string // in the summary: "November 2026", "marraskuun 2026 loppuun"
+	PaidLabel      string                    // its label in the summary
+	NextFee        string
+	NextFeeOn      func(amount, day string) string
+	FromCredit     string // the next fee is already paid from credit
+	// Money: the members list
+	OweMoney       string
+	OwedToLab      string
+	PaidAheadTotal string
+	NotDueYet      string
+	// Money: the statement. Lines name themselves; the balance after each
+	// is said in words.
+	OwesAfter       func(amount string) string
+	AheadAfter      func(amount string) string
+	PaidUp          string
+	SinceJoining    func(charged, paid string) string
+	PaymentReceived string
+	DiscountLine    string
+	WrittenOffLine  string
+	CancelledLine   string
+	RefundLine      string
+	MovedTo         func(name string) string
+	MovedFrom       func(name string) string
+	UndoOf          func(title string) string
+	CancelOf        func(title string) string
+	Receipt         func(n string) string
+	About           func(title string) string
+	InvoiceNo       func(n string) string
+	Unpaid          string
+	UnpaidPart      func(amount string) string
+	NoteUndone      func(day string) string
+	NoteCancelled   func(day string) string
+	NoteDiscount    func(amount, day string) string
+	NoteWrittenOff  func(amount, day string) string
+	NoteRefunded    func(amount, day string) string
+	NoteMoved       func(name, day string) string
+	// Money: actions on a line or an invoice
+	RefundAction     string
+	UndoAction       string
+	WrongMember      string
+	WithSelected     string
+	CancelAction     string
+	WriteOffAction   string
+	DiscountAction   string
+	SelectLine       func(title string) string
+	StillToPay       string
+	PayWithReference string
+	// Money: the tasks those open
+	TaskCancelFees      string
+	CancelFeesHelp      string
+	TaskWriteOffFees    string
+	WriteOffFeesHelp    string
+	TaskDiscount        string
+	DiscountHelp        string
+	DiscountEach        string
+	EurosEach           string
+	Percent             string
+	TaskRefund          string
+	RefundHelp          string
+	AtMost              func(amount string) string
+	TaskUndo            string
+	UndoHelp            string
+	TaskMove            string
+	MoveHelp            string
+	MoveTo              string
+	TaskCancelInvoice   string
+	CancelInvoiceHelp   string
+	TaskWriteOffInvoice string
+	WriteOffInvoiceHelp string
+	TaskCharge          string
+	ChargeHelp          string
+	WhatFor             string
+	ChargePlaceholder   string
+	TaskOther           string
+	TaskMatch           string
+	MatchHelp           string
+	NoUnmatched         string
+	BankMessage         string
+	ItIsTheirs          string
+	Total               string
+	ReceivedOn          string
+	How                 string
+	WhatItPays          string
+	PaymentHelp         string
+	// Money: why a task was refused
+	PickFees       string
+	PickPayment    string
+	PickMember     string
+	NothingOwedOn  string
+	NothingLeft    string
+	MoreThanLeft   func(amount string) string
+	NotThisWay     string
+	AlreadyMatched string
 }
 
 // For returns the messages in a language, Finnish if it is not one we have.
@@ -357,4 +446,25 @@ func Period(ctx context.Context, p date.Period) string {
 	}
 	t := p.Time()
 	return T(ctx).Months[t.Month()-time.January] + " " + t.Format("2006")
+}
+
+// Euros is an amount with the currency, the way the language writes it:
+// "60,00 €" in Finnish, "€60.00" in English. For sentences and summaries;
+// tables leave the sign out.
+func Euros(ctx context.Context, c money.Cents) string {
+	if FromContext(ctx) == Finnish {
+		return Money(ctx, c) + " €"
+	}
+	if c < 0 {
+		return "−€" + Money(ctx, -c)
+	}
+	return "€" + Money(ctx, c)
+}
+
+// Signed is an amount with its sign always written: "+280,00", "−20,00".
+func Signed(ctx context.Context, c money.Cents) string {
+	if c > 0 {
+		return "+" + Money(ctx, c)
+	}
+	return Money(ctx, c)
 }

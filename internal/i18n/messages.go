@@ -2,6 +2,7 @@ package i18n
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/HacklabJKL/kilta/internal/membership"
 )
@@ -31,41 +32,24 @@ var fi = Messages{
 	NotSetUpBody:   "Kirjautumista ei ole vielä otettu käyttöön tässä palvelussa. Ylläpito ottaa sen käyttöön.",
 
 	FeesPerMonth: "Maksut kuukaudessa",
-	InDebt:       "Velkaa",
-	Outstanding:  "Saatavat",
 	NoMembers:    "Ei vielä jäseniä.",
 	Name:         "Nimi",
 	Reference:    "Viite",
 	Fee:          "Maksu",
-	Balance:      "Saldo",
-	MonthsOwed:   "Kuukautta rästissä",
-	ChargedTo:    "Laskutettu asti",
 
 	AllMembers:      "Kaikki jäsenet",
 	Joined:          func(on string) string { return "liittynyt " + on },
 	OldReference:    func(ref string) string { return "vanha viite " + ref },
-	ChargedTotal:    "Laskutettu yhteensä",
-	PaidTotal:       "Maksettu yhteensä",
-	Ledger:          "Tilitapahtumat",
+	Ledger:          "Tapahtumat",
 	NoLedgerEntries: "Ei vielä tapahtumia.",
 	Date:            "Päivä",
 	Kind:            "Laji",
 	Description:     "Selite",
 	Amount:          "Summa",
-	EntryKind: func(kind string) string {
-		switch kind {
-		case "debit":
-			return "Veloitus"
-		case "credit":
-			return "Hyvitys"
-		}
-		return kind
-	},
-	Invoices:    "Laskut",
-	Invoice:     "Lasku",
-	Due:         "Eräpäivä",
-	Open:        "Avoinna",
-	InvoicePaid: "Maksettu",
+	Invoices:        "Laskut",
+	Invoice:         "Lasku",
+	Due:             "Eräpäivä",
+	InvoicePaid:     "Maksettu",
 	Status: func(s membership.Status) string {
 		switch s {
 		case membership.Active:
@@ -211,20 +195,16 @@ var fi = Messages{
 	ChangeStatus:       "Muuta tilaa",
 	StatusHelp:         "Jäsen-tila aloittaa jäsenyyden annettuna päivänä, muut tilat päättävät sen. Tyhjä päivä on tämä päivä. Päättymispäivälle osuva maksu veloitetaan vielä.",
 	ChangeFee:          "Muuta maksua",
-	FeeHelp:            "Jo veloitetut maksut pysyvät ennallaan. Uusi summa koskee ensimmäistä veloittamatonta kertaa alkaen annetusta päivästä.",
-	FeeAmount:          "Summa kerralta",
+	FeeHelp:            "Jo veloitetut maksut pysyvät ennallaan. Uutta summaa käytetään ensimmäisestä maksusta, joka osuu tälle päivälle tai sen jälkeen.",
+	FeeAmount:          "Uusi summa",
 	EffectiveFrom:      "Alkaen",
 	WhichCharge:        "Mikä maksu",
 	Note:               "Huomautus",
 	RecordPayment:      "Kirjaa maksu",
-	PaymentPlaceholder: "Käteinen, tilisiirto…",
-	NoInvoice:          "Ei mikään lasku",
-	Adjustment:         "Oikaisu",
-	AdjustmentHelp:     "Positiivinen summa on jäsenen hyväksi (esim. alennus tai luottotappio), negatiivinen lisää velkaa. Vastatili on oletuksena jäsenmaksutuotot.",
+	PaymentPlaceholder: "Tilisiirto, käteinen…",
+	NoInvoice:          "Vanhimmat maksamattomat ensin",
+	AdjustmentHelp:     "Rahastonhoitajalle: kirjaus, jolle muut toiminnot eivät sovi. Positiivinen summa on jäsenen hyväksi, negatiivinen lisää maksettavaa. Vastatili on oletuksena jäsenmaksutuotot.",
 	OtherAccount:       "Vastatili",
-	ReverseEntry:       "Peru kirjaus",
-	ReverseHelp:        "Kirjauksia ei muokata eikä poisteta: peruminen tekee vastakkaisen kirjauksen. Perutun kuukausimaksun kuukautta ei veloiteta uudelleen.",
-	Entry:              "Kirjaus",
 	Reason:             "Syy",
 	History:            "Muutoshistoria",
 	NoHistory:          "Ei vielä muutoksia.",
@@ -241,9 +221,9 @@ var fi = Messages{
 		case "fee":
 			return "Maksu"
 		case "entry":
-			return "Kirjaus"
+			return "Maksu tai korjaus"
 		case "reverse":
-			return "Peruminen"
+			return "Kumoaminen"
 		}
 		return a
 	},
@@ -262,7 +242,7 @@ var fi = Messages{
 	BadDate:          func(in string) string { return "”" + in + "” ei ole päivämäärä." },
 	NotANumber:       func(in string) string { return "”" + in + "” ei kelpaa." },
 	NameRequired:     "Anna etunimet, sukunimi tai molemmat.",
-	PaymentPositive:  "Maksun on oltava positiivinen. Palautus kirjataan oikaisuna.",
+	PaymentPositive:  "Maksu ei voi olla negatiivinen. Rahan palautus kirjataan maksun riviltä: Palauta.",
 	// Door access
 	DoorAccess:    "Kulkuoikeus",
 	Credentials:   "Tunnisteet",
@@ -334,6 +314,109 @@ var fi = Messages{
 		}
 		return "Ovi ei aukea: ei oikeutta door.unlock"
 	},
+	Owes:         "Maksamatta",
+	YouOwe:       "Sinulla on maksamatta",
+	PaidAhead:    "Ennakkoa",
+	YouPaidAhead: "Sinulla on ennakkoa",
+	AllPaid:      "Kaikki maksettu",
+	UnpaidSince:  "Maksamatta alkaen",
+	PaidThrough:  "Maksettu asti",
+	PaidThroughEnd: func(month string) string {
+		name, year, _ := strings.Cut(month, " ")
+		return name + "n " + year + " loppuun"
+	},
+	PaidLabel:      "Maksettu",
+	NextFee:        "Seuraava maksu",
+	NextFeeOn:      func(amount, day string) string { return amount + " € " + day },
+	FromCredit:     "maksettu jo ennakosta",
+	OweMoney:       "Maksamatta",
+	OwedToLab:      "Saatavaa yhteensä",
+	PaidAheadTotal: "Ennakkoja yhteensä",
+	NotDueYet:      "ei vielä erääntynyt",
+
+	OwesAfter:  func(amount string) string { return "maksamatta " + amount },
+	AheadAfter: func(amount string) string { return "ennakkoa " + amount },
+	PaidUp:     "kaikki maksettu",
+	SinceJoining: func(charged, paid string) string {
+		return "Liittymisestä asti: veloitettu " + charged + " €, maksettu " + paid + " €."
+	},
+	PaymentReceived: "Maksu saapunut",
+	DiscountLine:    "Alennus",
+	WrittenOffLine:  "Jätetty perimättä",
+	CancelledLine:   "Peruttu",
+	RefundLine:      "Palautus",
+	MovedTo:         func(name string) string { return "Maksu siirretty jäsenelle " + name },
+	MovedFrom:       func(name string) string { return "Maksu siirretty jäseneltä " + name },
+	UndoOf:          func(title string) string { return "Kumottu: " + title },
+	CancelOf:        func(title string) string { return "Peruttu: " + title },
+	Receipt:         func(n string) string { return "kuitti " + n },
+	About:           func(title string) string { return "koskee: " + title },
+	InvoiceNo:       func(n string) string { return "lasku " + n },
+	Unpaid:          "maksamatta",
+	UnpaidPart:      func(amount string) string { return "maksamatta " + amount },
+	NoteUndone:      func(day string) string { return "kumottu " + day },
+	NoteCancelled:   func(day string) string { return "peruttu " + day },
+	NoteDiscount:    func(amount, day string) string { return "alennus " + amount + " " + day },
+	NoteWrittenOff:  func(amount, day string) string { return "jätetty perimättä " + amount + " " + day },
+	NoteRefunded:    func(amount, day string) string { return "palautettu " + amount + " " + day },
+	NoteMoved:       func(name, day string) string { return "siirretty jäsenelle " + name + " " + day },
+
+	RefundAction:     "Palauta",
+	UndoAction:       "Kumoa",
+	WrongMember:      "Väärä jäsen",
+	WithSelected:     "Valituille maksuille:",
+	CancelAction:     "Peru",
+	WriteOffAction:   "Jätä perimättä",
+	DiscountAction:   "Alennus",
+	SelectLine:       func(title string) string { return "Valitse: " + title },
+	StillToPay:       "Maksamatta",
+	PayWithReference: "Maksa viitteellä",
+
+	TaskCancelFees:      "Peru maksuja",
+	CancelFeesHelp:      "Näitä ei veloiteta lainkaan, ei nyt eikä myöhemmin. Jos niitä on jo maksettu, raha jää ennakoksi.",
+	TaskWriteOffFees:    "Jätä maksuja perimättä",
+	WriteOffFeesHelp:    "Jäsen ei maksa näitä, eikä niitä enää peritä. Kustakin jätetään perimättä vain se, mitä on yhä maksamatta.",
+	TaskDiscount:        "Anna alennus",
+	DiscountHelp:        "Pienentää kunkin valitun maksun summaa. Jos maksu on jo maksettu, alennus jää ennakoksi.",
+	DiscountEach:        "Alennus kustakin",
+	EurosEach:           "€ kustakin",
+	Percent:             "%",
+	TaskRefund:          "Palauta maksu",
+	RefundHelp:          "Kirjaa raha, jonka yhdistys maksoi takaisin pankkitililtä. Tee siirto ensin pankissa. Mitä maksu kattoi, on taas maksamatta, ellei jäsenellä ollut ennakkoa.",
+	AtMost:              func(amount string) string { return "Enintään " + amount + " €." },
+	TaskUndo:            "Kumoa",
+	UndoHelp:            "Mitään ei poisteta. Kumoaminen lisää rivin, joka mitätöi tämän, joten tapahtumista näkee yhä mitä tapahtui. Kumottua kuukausimaksua ei veloiteta uudelleen.",
+	TaskMove:            "Siirrä maksu oikealle jäsenelle",
+	MoveHelp:            "Kun maksu kirjattiin väärälle jäsenelle: se siirtyy valitsemallesi jäsenelle, ja mitä se kattoi täällä, on taas maksamatta. Pankkitiliin tämä ei vaikuta.",
+	MoveTo:              "Kenen maksu on?",
+	TaskCancelInvoice:   "Peru lasku",
+	CancelInvoiceHelp:   "Mitä laskulla on maksamatta, perutaan: sitä ei olisi pitänyt laskuttaa.",
+	TaskWriteOffInvoice: "Jätä lasku perimättä",
+	WriteOffInvoiceHelp: "Jäsen ei maksa laskua, eikä sitä enää peritä. Vain se, mitä on maksamatta, jätetään perimättä.",
+	TaskCharge:          "Lisämaksu",
+	ChargeHelp:          "Kasvattaa jäsenen maksettavaa: kurssi, lokero, kadonnut avain. Maksetaan kuten muutkin maksut.",
+	WhatFor:             "Mistä",
+	ChargePlaceholder:   "Arduino-kurssi",
+	TaskOther:           "Muu kirjaus",
+	TaskMatch:           "Kohdista maksu",
+	MatchHelp:           "Pankista tuodut maksut, joita ei voitu kohdistaa kenellekään, odottavat tässä. Valitse se, joka on tämän jäsenen.",
+	NoUnmatched:         "Kohdistamattomia maksuja ei ole.",
+	BankMessage:         "Viesti",
+	ItIsTheirs:          "Maksu on tämän jäsenen",
+	Total:               "Yhteensä",
+	ReceivedOn:          "Saapunut",
+	How:                 "Miten",
+	WhatItPays:          "Mitä maksu kattaa",
+	PaymentHelp:         "Maksu kattaa vanhimmat maksamattomat ensin. Jos se on velkaa suurempi, loput jää ennakoksi tuleviin maksuihin.",
+
+	PickFees:       "Valitse ensin vähintään yksi maksu.",
+	PickPayment:    "Valitse ensin maksu.",
+	PickMember:     "Valitse jäsen, jonka maksu on.",
+	NothingOwedOn:  "Niissä ei ole mitään maksamatta.",
+	NothingLeft:    "Siitä ei ole enää mitään jäljellä.",
+	MoreThanLeft:   func(amount string) string { return "Se on enemmän kuin mitä on jäljellä (" + amount + " €)." },
+	NotThisWay:     "Tätä riviä ei voi muuttaa näin.",
+	AlreadyMatched: "Maksu on jo kohdistettu.",
 }
 
 var en = Messages{
@@ -361,41 +444,24 @@ var en = Messages{
 	NotSetUpBody:   "Sign-in has not been set up for this site yet. Whoever runs it will set it up.",
 
 	FeesPerMonth: "Fees per month",
-	InDebt:       "In debt",
-	Outstanding:  "Outstanding",
 	NoMembers:    "No members yet.",
 	Name:         "Name",
 	Reference:    "Reference",
 	Fee:          "Fee",
-	Balance:      "Balance",
-	MonthsOwed:   "Months owed",
-	ChargedTo:    "Charged to",
 
 	AllMembers:      "All members",
 	Joined:          func(on string) string { return "joined " + on },
 	OldReference:    func(ref string) string { return "old reference " + ref },
-	ChargedTotal:    "Charged in total",
-	PaidTotal:       "Paid in total",
-	Ledger:          "Ledger",
-	NoLedgerEntries: "No ledger entries yet.",
+	Ledger:          "Transactions",
+	NoLedgerEntries: "Nothing yet.",
 	Date:            "Date",
 	Kind:            "Kind",
 	Description:     "Description",
 	Amount:          "Amount",
-	EntryKind: func(kind string) string {
-		switch kind {
-		case "debit":
-			return "Charge"
-		case "credit":
-			return "Credit"
-		}
-		return kind
-	},
-	Invoices:    "Invoices",
-	Invoice:     "Invoice",
-	Due:         "Due",
-	Open:        "Open",
-	InvoicePaid: "Paid",
+	Invoices:        "Invoices",
+	Invoice:         "Invoice",
+	Due:             "Due",
+	InvoicePaid:     "Paid",
 	Status: func(s membership.Status) string {
 		switch s {
 		case membership.Active:
@@ -541,20 +607,16 @@ var en = Messages{
 	ChangeStatus:       "Change status",
 	StatusHelp:         "Becoming a member starts a membership on the day; the other statuses end it. An empty date is today. A charge falling on the last day is still charged.",
 	ChangeFee:          "Change fee",
-	FeeHelp:            "Charges already posted keep their amount. The new amount applies from the first period not yet charged on or after the day given.",
-	FeeAmount:          "Amount each time",
+	FeeHelp:            "Fees already charged stay as they were. The new amount is used from the first fee on or after this date.",
+	FeeAmount:          "New amount",
 	EffectiveFrom:      "From",
 	WhichCharge:        "Which charge",
 	Note:               "Note",
 	RecordPayment:      "Record a payment",
-	PaymentPlaceholder: "Cash, bank transfer…",
-	NoInvoice:          "No particular invoice",
-	Adjustment:         "Adjustment",
-	AdjustmentHelp:     "A positive amount is in the member's favour (a discount, a write-off), a negative one adds to what they owe. The other side is membership fee income unless you pick another account.",
+	PaymentPlaceholder: "Bank transfer, cash…",
+	NoInvoice:          "The oldest unpaid first",
+	AdjustmentHelp:     "For the treasurer: an entry none of the other tasks fits. A positive amount is in the member's favour, a negative one adds to what they owe. The other account is membership fee income unless you pick another.",
 	OtherAccount:       "Other account",
-	ReverseEntry:       "Reverse an entry",
-	ReverseHelp:        "Entries are never edited or deleted: reversing posts an opposite entry. A reversed monthly charge is not charged again.",
-	Entry:              "Entry",
 	Reason:             "Reason",
 	History:            "History",
 	NoHistory:          "No changes yet.",
@@ -571,9 +633,9 @@ var en = Messages{
 		case "fee":
 			return "Fee"
 		case "entry":
-			return "Entry"
+			return "Payment or correction"
 		case "reverse":
-			return "Reversal"
+			return "Undo"
 		}
 		return a
 	},
@@ -592,7 +654,7 @@ var en = Messages{
 	BadDate:          func(in string) string { return "“" + in + "” is not a date." },
 	NotANumber:       func(in string) string { return "“" + in + "” will not do." },
 	NameRequired:     "Give first names, a last name, or both.",
-	PaymentPositive:  "A payment must be positive. Record a refund as an adjustment.",
+	PaymentPositive:  "A payment can't be negative. To pay money back, use Refund on the payment's line.",
 	// Door access
 	DoorAccess:    "Door access",
 	Credentials:   "Credentials",
@@ -650,7 +712,7 @@ var en = Messages{
 	GrantCapability:     "Grant a capability",
 	Cancel:              "Cancel",
 	OpenInvoices:        "Open invoices",
-	AllEntries:          func(n int) string { return "All " + strconv.Itoa(n) + " entries" },
+	AllEntries:          func(n int) string { return "All " + strconv.Itoa(n) + " transactions" },
 	DoorSummary: func(active int, opens bool) string {
 		switch {
 		case active == 0 && opens:
@@ -664,4 +726,102 @@ var en = Messages{
 		}
 		return "Cannot open the door: no door.unlock"
 	},
+	Owes:           "Owes",
+	YouOwe:         "You owe",
+	PaidAhead:      "Paid in advance",
+	YouPaidAhead:   "You have paid in advance",
+	AllPaid:        "All paid",
+	UnpaidSince:    "Unpaid since",
+	PaidThrough:    "Paid through",
+	PaidThroughEnd: func(month string) string { return month },
+	PaidLabel:      "Paid through",
+	NextFee:        "Next fee",
+	NextFeeOn:      func(amount, day string) string { return amount + " on " + day },
+	FromCredit:     "already paid from credit",
+	OweMoney:       "Owe money",
+	OwedToLab:      "Owed to the lab",
+	PaidAheadTotal: "Paid in advance",
+	NotDueYet:      "not due yet",
+
+	OwesAfter:       func(amount string) string { return "owes " + amount },
+	AheadAfter:      func(amount string) string { return amount + " ahead" },
+	PaidUp:          "paid up",
+	SinceJoining:    func(charged, paid string) string { return "Since joining: charged " + charged + ", paid " + paid + "." },
+	PaymentReceived: "Payment received",
+	DiscountLine:    "Discount",
+	WrittenOffLine:  "Written off",
+	CancelledLine:   "Cancelled",
+	RefundLine:      "Refund",
+	MovedTo:         func(name string) string { return "Payment moved to " + name },
+	MovedFrom:       func(name string) string { return "Payment moved from " + name },
+	UndoOf:          func(title string) string { return "Undone: " + title },
+	CancelOf:        func(title string) string { return "Cancelled: " + title },
+	Receipt:         func(n string) string { return "receipt " + n },
+	About:           func(title string) string { return "for " + title },
+	InvoiceNo:       func(n string) string { return "invoice " + n },
+	Unpaid:          "unpaid",
+	UnpaidPart:      func(amount string) string { return "unpaid " + amount },
+	NoteUndone:      func(day string) string { return "undone " + day },
+	NoteCancelled:   func(day string) string { return "cancelled " + day },
+	NoteDiscount:    func(amount, day string) string { return "discount " + amount + " on " + day },
+	NoteWrittenOff:  func(amount, day string) string { return "written off " + amount + " on " + day },
+	NoteRefunded:    func(amount, day string) string { return "refunded " + amount + " on " + day },
+	NoteMoved:       func(name, day string) string { return "moved to " + name + " on " + day },
+
+	RefundAction:     "Refund",
+	UndoAction:       "Undo",
+	WrongMember:      "Wrong member",
+	WithSelected:     "With the selected fees:",
+	CancelAction:     "Cancel",
+	WriteOffAction:   "Write off",
+	DiscountAction:   "Discount",
+	SelectLine:       func(title string) string { return "Select " + title },
+	StillToPay:       "Still to pay",
+	PayWithReference: "Pay with reference",
+
+	TaskCancelFees:      "Cancel fees",
+	CancelFeesHelp:      "They are not charged at all, now or later. What was paid for them becomes credit.",
+	TaskWriteOffFees:    "Write off fees",
+	WriteOffFeesHelp:    "They won't pay these, and the lab stops asking. Only what is still owed on each is written off.",
+	TaskDiscount:        "Give a discount",
+	DiscountHelp:        "Takes part of each selected fee off what they owe. If a fee was paid already, the discount becomes credit.",
+	DiscountEach:        "Discount on each",
+	EurosEach:           "€ each",
+	Percent:             "%",
+	TaskRefund:          "Refund a payment",
+	RefundHelp:          "Record money the lab paid back from the bank account. Do the transfer in the bank first. What the payment paid for is unpaid again, unless they had credit.",
+	AtMost:              func(amount string) string { return "At most " + amount + "." },
+	TaskUndo:            "Undo",
+	UndoHelp:            "Nothing is deleted. Undoing adds a line that cancels this one, so the statement still shows what happened. An undone monthly fee is not charged again.",
+	TaskMove:            "Move a payment to the right member",
+	MoveHelp:            "For a payment recorded on the wrong member: it moves to the member you pick, and what it paid for here is unpaid again. The bank account is not touched.",
+	MoveTo:              "Whose payment is it?",
+	TaskCancelInvoice:   "Cancel the invoice",
+	CancelInvoiceHelp:   "What is still open on it is cancelled: it should never have been charged.",
+	TaskWriteOffInvoice: "Write off the invoice",
+	WriteOffInvoiceHelp: "They won't pay it, and the lab stops asking. Only what is still open is written off.",
+	TaskCharge:          "Extra charge",
+	ChargeHelp:          "Adds to what they owe: a course, a locker, a lost key. It is paid like any fee.",
+	WhatFor:             "What for",
+	ChargePlaceholder:   "Arduino course",
+	TaskOther:           "Other entry",
+	TaskMatch:           "Match a payment",
+	MatchHelp:           "Payments from the bank that could not be placed wait here. Pick the one that is this member's.",
+	NoUnmatched:         "There are no unmatched payments.",
+	BankMessage:         "Message",
+	ItIsTheirs:          "It is this member's",
+	Total:               "Total",
+	ReceivedOn:          "Received on",
+	How:                 "How",
+	WhatItPays:          "What it pays",
+	PaymentHelp:         "It pays the oldest unpaid fees first. Anything more than they owe stays as credit for the coming fees.",
+
+	PickFees:       "Pick at least one fee first.",
+	PickPayment:    "Pick the payment first.",
+	PickMember:     "Pick the member it belongs to.",
+	NothingOwedOn:  "Nothing is owed on them.",
+	NothingLeft:    "Nothing is left of it.",
+	MoreThanLeft:   func(amount string) string { return "That is more than is left of it (" + amount + ")." },
+	NotThisWay:     "That line can't be changed this way.",
+	AlreadyMatched: "That payment has already been matched.",
 }

@@ -36,9 +36,7 @@ func registerBoard(mux *http.ServeMux) {
 	mux.HandleFunc("POST /members/{id}/details", board(memberForm(views.DoDetails, updateDetails)))
 	mux.HandleFunc("POST /members/{id}/status", board(memberForm(views.DoStatus, changeStatus)))
 	mux.HandleFunc("POST /members/{id}/fee", board(memberForm(views.DoFee, changeFee)))
-	mux.HandleFunc("POST /members/{id}/payment", board(memberForm(views.DoPayment, recordPayment)))
-	mux.HandleFunc("POST /members/{id}/adjustment", board(memberForm(views.DoAdjustment, postAdjustment)))
-	mux.HandleFunc("POST /members/{id}/reverse", board(memberForm(views.DoReverse, reverseEntry)))
+	registerMoney(mux)
 }
 
 // board lets only the board through. Someone signed out is sent to sign in;
@@ -183,9 +181,14 @@ func memberURL(id int64) string { return "/members/" + strconv.FormatInt(id, 10)
 type memberChange func(ctx context.Context, f *form, l *lab.Lab, id int64, actor string) error
 
 // memberForm runs a change and sends the browser back to the member's page,
-// or shows the page again with the form, do, open and what went wrong.
+// or shows the page again with the form, do, open and what went wrong. An
+// empty do is the one the form names in its own do field.
 func memberForm(do string, change memberChange) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		do := do
+		if do == "" {
+			do = r.PostFormValue("do")
+		}
 		ctx := r.Context()
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		if err != nil {
@@ -418,26 +421,8 @@ func boardView(ctx context.Context, l *lab.Lab, m labdb.Member, status membershi
 		}
 	}
 
-	reversals, err := l.Q.ReversalsOfMember(ctx, m.ID)
-	if err != nil {
+	if b.Unmatched, err = unmatched(ctx, l.Q); err != nil {
 		return nil, err
-	}
-	reversed := map[int64]bool{}
-	for _, rv := range reversals {
-		reversed[rv.ReversesID.Int64] = true
-	}
-	seen := map[int64]bool{}
-	for i := len(account.Lines) - 1; i >= 0; i-- {
-		e := account.Lines[i]
-		if seen[e.EntryID] || reversed[e.EntryID] {
-			continue
-		}
-		seen[e.EntryID] = true
-		amount := e.CreditCents - e.DebitCents
-		b.Entries = append(b.Entries, views.Option{
-			Value: e.EntryID,
-			Label: fmt.Sprintf("%d · %s · %s · %s", e.EntryID, i18n.Date(ctx, e.EntryDate), e.Description, i18n.Money(ctx, amount)),
-		})
 	}
 
 	history, err := l.Q.MemberHistory(ctx, m.ID)

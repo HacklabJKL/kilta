@@ -25,6 +25,13 @@ const (
 // lab never shows the other's members.
 func setup(t *testing.T, devOpen bool) http.Handler {
 	t.Helper()
+	h, _ := setupLabs(t, devOpen)
+	return h
+}
+
+// setupLabs is setup, also giving the labs for a test to reach into.
+func setupLabs(t *testing.T, devOpen bool) (http.Handler, *lab.Registry) {
+	t.Helper()
 	ctx := context.Background()
 	labs, err := lab.Open(ctx, t.TempDir())
 	if err != nil {
@@ -53,7 +60,7 @@ func setup(t *testing.T, devOpen bool) http.Handler {
 		}
 	}
 	a := &auth.Auth{Secret: []byte("0123456789abcdef0123456789abcdef"), Providers: auth.NewProviders(nil)}
-	return server.New(labs, server.Options{Auth: a, DevOpen: devOpen})
+	return server.New(labs, server.Options{Auth: a, DevOpen: devOpen}), labs
 }
 
 func get(h http.Handler, host, path string, headers ...string) *httptest.ResponseRecorder {
@@ -112,9 +119,15 @@ func TestMemberPageAndAPIAgree(t *testing.T) {
 	if page.Code != 200 || !strings.Contains(page.Body.String(), "RF20100010") {
 		t.Fatalf("member page: %d", page.Code)
 	}
-	// Finnish formatting with a real minus sign.
-	if !strings.Contains(page.Body.String(), "−40,00") {
-		t.Error("balance should read −40,00 in Finnish")
+	// What is owed, in words and Finnish formatting, never as a signed
+	// balance; since when; and the next fee.
+	for _, want := range []string{"Maksamatta", "40,00\u00a0€", "Maksamatta alkaen", "1.2.2026", "Seuraava maksu"} {
+		if !strings.Contains(page.Body.String(), want) {
+			t.Errorf("the member page lacks %q", want)
+		}
+	}
+	if strings.Contains(page.Body.String(), "−40,00") {
+		t.Error("the summary shows a signed balance")
 	}
 
 	rec := get(h, jkl, "/api/members/1")
