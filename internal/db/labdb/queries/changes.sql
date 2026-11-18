@@ -4,15 +4,8 @@
 -- name: MemberIDs :many
 SELECT id FROM member ORDER BY id;
 
--- MemberVersion, BumpMemberVersion and RecordMemberChange are written as in
--- the door-access branch (queries/access.sql), so whichever lands second
--- deletes its copy.
-
--- name: MemberVersion :one
-SELECT version FROM member WHERE id = ?;
-
--- name: BumpMemberVersion :one
-UPDATE member SET version = version + 1 WHERE id = ? RETURNING version;
+-- MemberVersion, BumpMemberVersion and RecordMemberChange are in
+-- queries/access.sql.
 
 -- name: UpdateMemberDetails :exec
 -- Every detail at once: the caller reads the member, applies what was asked
@@ -23,9 +16,6 @@ WHERE id = ?;
 
 -- name: SetJoinedOn :exec
 UPDATE member SET joined_on = ? WHERE id = ?;
-
--- name: RecordMemberChange :exec
-INSERT INTO member_change (actor, member_id, action, detail) VALUES (?, ?, ?, ?);
 
 -- name: MemberHistory :many
 SELECT * FROM member_change WHERE member_id = ? ORDER BY id;

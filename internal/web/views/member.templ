@@ -26,6 +26,7 @@ type MemberView struct {
 	Invoices []InvoiceLine
 	// The board's forms; nil for anyone else.
 	Board *BoardView
+	Door     DoorAccessView
 }
 
 // LedgerLine is one line of the member's account.
@@ -159,5 +160,6 @@ templ MemberPage(m MemberView) {
 		if m.Board != nil {
 			@boardTools(*m.Board)
 		}
+		@DoorAccess(m.Door)
 	}
 }

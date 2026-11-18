@@ -31,17 +31,6 @@ func (q *Queries) AccountByCode(ctx context.Context, code string) (Account, erro
 	return i, err
 }
 
-const bumpMemberVersion = `-- name: BumpMemberVersion :one
-UPDATE member SET version = version + 1 WHERE id = ? RETURNING version
-`
-
-func (q *Queries) BumpMemberVersion(ctx context.Context, id int64) (int64, error) {
-	row := q.db.QueryRowContext(ctx, bumpMemberVersion, id)
-	var version int64
-	err := row.Scan(&version)
-	return version, err
-}
-
 const changeRecurringCharge = `-- name: ChangeRecurringCharge :exec
 UPDATE recurring_charge SET amount_cents = ?, every_months = ?, note = ? WHERE id = ?
 `
@@ -209,42 +198,6 @@ func (q *Queries) MemberIDs(ctx context.Context) ([]int64, error) {
 	return items, nil
 }
 
-const memberVersion = `-- name: MemberVersion :one
-
-SELECT version FROM member WHERE id = ?
-`
-
-// MemberVersion, BumpMemberVersion and RecordMemberChange are written as in
-// the door-access branch (queries/access.sql), so whichever lands second
-// deletes its copy.
-func (q *Queries) MemberVersion(ctx context.Context, id int64) (int64, error) {
-	row := q.db.QueryRowContext(ctx, memberVersion, id)
-	var version int64
-	err := row.Scan(&version)
-	return version, err
-}
-
-const recordMemberChange = `-- name: RecordMemberChange :exec
-INSERT INTO member_change (actor, member_id, action, detail) VALUES (?, ?, ?, ?)
-`
-
-type RecordMemberChangeParams struct {
-	Actor    string
-	MemberID int64
-	Action   string
-	Detail   sql.NullString
-}
-
-func (q *Queries) RecordMemberChange(ctx context.Context, arg RecordMemberChangeParams) error {
-	_, err := q.db.ExecContext(ctx, recordMemberChange,
-		arg.Actor,
-		arg.MemberID,
-		arg.Action,
-		arg.Detail,
-	)
-	return err
-}
-
 const reversalsOfMember = `-- name: ReversalsOfMember :many
 SELECT DISTINCT e.id, e.reverses_id
 FROM journal_entry e JOIN journal_line l ON l.entry_id = e.id
@@ -311,6 +264,7 @@ func (q *Queries) UpdateInterval(ctx context.Context, arg UpdateIntervalParams) 
 }
 
 const updateMemberDetails = `-- name: UpdateMemberDetails :exec
+
 UPDATE member SET first_names = ?, last_name = ?, nick = ?, email = ?, phone = ?,
                   language = ?, municipality = ?, birth_year = ?, joined_on = ?, notes = ?
 WHERE id = ?
@@ -330,6 +284,8 @@ type UpdateMemberDetailsParams struct {
 	ID           int64
 }
 
+// MemberVersion, BumpMemberVersion and RecordMemberChange are in
+// queries/access.sql.
 // Every detail at once: the caller reads the member, applies what was asked
 // for and writes the result. The reference is not here; it never changes.
 func (q *Queries) UpdateMemberDetails(ctx context.Context, arg UpdateMemberDetailsParams) error {

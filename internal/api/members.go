@@ -78,6 +78,9 @@ type MemberDetail struct {
 	Invoices  []Invoice         `json:"invoices"`
 	Statement []StatementLine   `json:"statement" doc:"The member's account, oldest first."`
 	MemberDetailMore
+	// Door access
+	Credentials  []Credential      `json:"credentials"`
+	Capabilities []CapabilityGrant `json:"capabilities"`
 }
 
 // Register adds the operations to api.
@@ -101,6 +104,7 @@ func Register(api huma.API) {
 	}, getMember)
 
 	registerChanges(api)
+	registerAccess(api)
 }
 
 type listMembersOutput struct {
@@ -218,6 +222,9 @@ func memberDetail(ctx context.Context, id int64) (*getMemberOutput, error) {
 	}
 	d.MonthlyFeeCents = int64(membership.MonthlyFee(labdb.Recurring(recurring), l.Today()))
 	if d.MemberDetailMore, err = moreDetail(ctx, l, m, intervals); err != nil {
+		return nil, err
+	}
+	if d.Credentials, d.Capabilities, err = memberAccess(ctx, l.Q, id); err != nil {
 		return nil, err
 	}
 	return &getMemberOutput{ETag: `"` + strconv.FormatInt(m.Version, 10) + `"`, Body: d}, nil

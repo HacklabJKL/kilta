@@ -31,20 +31,8 @@ func (e *Invalid) Error() string { return e.Reason }
 
 func invalid(format string, a ...any) error { return &Invalid{Reason: fmt.Sprintf(format, a...)} }
 
-// VersionConflictError means the member changed since the version the
-// caller read, so nothing was changed.
-type VersionConflictError struct{ Version int64 }
-
-func (e *VersionConflictError) Error() string {
-	return fmt.Sprintf("the member has changed since you read it (now version %d)", e.Version)
-}
-
-// ErrNoMember means the member does not exist.
-var ErrNoMember = errors.New("no such member")
-
 // Change says who is changing a member, and optionally on which version.
-// Actor and IfVersion mean what they mean in the door-access branch's Change,
-// so the two can be one type.
+// Door access (access.go) uses only Actor and IfVersion.
 type Change struct {
 	Actor string
 	// The version the caller read; zero to change whatever the version is.

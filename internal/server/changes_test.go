@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -365,5 +364,3 @@ func TestWritesNeedTheBoard(t *testing.T) {
 		t.Errorf("history = %+v", history)
 	}
 }
-
-func itoa(n int64) string { return strconv.FormatInt(n, 10) }
