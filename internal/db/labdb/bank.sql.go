@@ -53,6 +53,70 @@ func (q *Queries) BankAddTransaction(ctx context.Context, arg BankAddTransaction
 	return err
 }
 
+const bankBalanceAfter = `-- name: BankBalanceAfter :one
+SELECT as_of, amount_cents, recorded_by, recorded_at FROM bank_balance WHERE as_of > ? ORDER BY as_of LIMIT 1
+`
+
+func (q *Queries) BankBalanceAfter(ctx context.Context, asOf date.Date) (BankBalance, error) {
+	row := q.db.QueryRowContext(ctx, bankBalanceAfter, asOf)
+	var i BankBalance
+	err := row.Scan(
+		&i.AsOf,
+		&i.AmountCents,
+		&i.RecordedBy,
+		&i.RecordedAt,
+	)
+	return i, err
+}
+
+const bankBalanceOnOrBefore = `-- name: BankBalanceOnOrBefore :one
+SELECT as_of, amount_cents, recorded_by, recorded_at FROM bank_balance WHERE as_of <= ? ORDER BY as_of DESC LIMIT 1
+`
+
+func (q *Queries) BankBalanceOnOrBefore(ctx context.Context, asOf date.Date) (BankBalance, error) {
+	row := q.db.QueryRowContext(ctx, bankBalanceOnOrBefore, asOf)
+	var i BankBalance
+	err := row.Scan(
+		&i.AsOf,
+		&i.AmountCents,
+		&i.RecordedBy,
+		&i.RecordedAt,
+	)
+	return i, err
+}
+
+const bankBalances = `-- name: BankBalances :many
+SELECT as_of, amount_cents, recorded_by, recorded_at FROM bank_balance ORDER BY as_of
+`
+
+func (q *Queries) BankBalances(ctx context.Context) ([]BankBalance, error) {
+	rows, err := q.db.QueryContext(ctx, bankBalances)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BankBalance
+	for rows.Next() {
+		var i BankBalance
+		if err := rows.Scan(
+			&i.AsOf,
+			&i.AmountCents,
+			&i.RecordedBy,
+			&i.RecordedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const bankCategories = `-- name: BankCategories :many
 SELECT id, name FROM bank_category
 WHERE id IN (SELECT category_id FROM bank_transaction)
@@ -105,6 +169,68 @@ func (q *Queries) BankCategoryName(ctx context.Context, id int64) (string, error
 	return name, err
 }
 
+const bankCategoryTotals = `-- name: BankCategoryTotals :many
+SELECT t.category_id, CAST(COALESCE(c.name, '') AS TEXT) AS name,
+       CAST(t.amount_cents > 0 AS INTEGER) AS income,
+       CAST(SUM(t.amount_cents) AS CENTS_INTEGER) AS total_cents, COUNT(*) AS count
+FROM bank_transaction t LEFT JOIN bank_category c ON c.id = t.category_id
+WHERE t.booked_on BETWEEN ?1 AND ?2
+GROUP BY t.category_id, t.amount_cents > 0
+ORDER BY ABS(SUM(t.amount_cents)) DESC
+`
+
+type BankCategoryTotalsParams struct {
+	FromDate date.Date
+	ToDate   date.Date
+}
+
+type BankCategoryTotalsRow struct {
+	CategoryID sql.NullInt64
+	Name       string
+	Income     int64
+	TotalCents money.Cents
+	Count      int64
+}
+
+// Money in and out between two days, by category.
+func (q *Queries) BankCategoryTotals(ctx context.Context, arg BankCategoryTotalsParams) ([]BankCategoryTotalsRow, error) {
+	rows, err := q.db.QueryContext(ctx, bankCategoryTotals, arg.FromDate, arg.ToDate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BankCategoryTotalsRow
+	for rows.Next() {
+		var i BankCategoryTotalsRow
+		if err := rows.Scan(
+			&i.CategoryID,
+			&i.Name,
+			&i.Income,
+			&i.TotalCents,
+			&i.Count,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const bankDeleteBalance = `-- name: BankDeleteBalance :exec
+DELETE FROM bank_balance WHERE as_of = ?
+`
+
+func (q *Queries) BankDeleteBalance(ctx context.Context, asOf date.Date) error {
+	_, err := q.db.ExecContext(ctx, bankDeleteBalance, asOf)
+	return err
+}
+
 const bankDeleteUnusedCategories = `-- name: BankDeleteUnusedCategories :exec
 DELETE FROM bank_category
 WHERE id NOT IN (SELECT category_id FROM bank_transaction WHERE category_id IS NOT NULL)
@@ -144,6 +270,17 @@ func (q *Queries) BankEntryExists(ctx context.Context, arg BankEntryExistsParams
 	return column_1, err
 }
 
+const bankLastBooked = `-- name: BankLastBooked :one
+SELECT CAST(MAX(booked_on) AS DATE_TEXT) AS last_on FROM bank_transaction
+`
+
+func (q *Queries) BankLastBooked(ctx context.Context) (*date.Date, error) {
+	row := q.db.QueryRowContext(ctx, bankLastBooked)
+	var last_on *date.Date
+	err := row.Scan(&last_on)
+	return last_on, err
+}
+
 const bankLastRegistryEntry = `-- name: BankLastRegistryEntry :one
 SELECT CAST(MAX(entry_date) AS DATE_TEXT) AS last_on
 FROM journal_entry WHERE source = 'registry'
@@ -158,6 +295,24 @@ func (q *Queries) BankLastRegistryEntry(ctx context.Context) (*date.Date, error)
 	return last_on, err
 }
 
+const bankMovement = `-- name: BankMovement :one
+SELECT CAST(COALESCE(SUM(amount_cents), 0) AS CENTS_INTEGER) AS total_cents
+FROM bank_transaction WHERE booked_on > ?1 AND booked_on <= ?2
+`
+
+type BankMovementParams struct {
+	AfterDate date.Date
+	ToDate    date.Date
+}
+
+// The transactions booked after one day and on or before another.
+func (q *Queries) BankMovement(ctx context.Context, arg BankMovementParams) (money.Cents, error) {
+	row := q.db.QueryRowContext(ctx, bankMovement, arg.AfterDate, arg.ToDate)
+	var total_cents money.Cents
+	err := row.Scan(&total_cents)
+	return total_cents, err
+}
+
 const bankPinBusinessID = `-- name: BankPinBusinessID :exec
 INSERT INTO bank_setting (id, business_id) VALUES (1, ?1)
 ON CONFLICT (id) DO UPDATE SET business_id = excluded.business_id
@@ -167,6 +322,23 @@ WHERE bank_setting.business_id IS NULL
 // Only the first statement that names one pins it.
 func (q *Queries) BankPinBusinessID(ctx context.Context, businessID sql.NullString) error {
 	_, err := q.db.ExecContext(ctx, bankPinBusinessID, businessID)
+	return err
+}
+
+const bankRecordBalance = `-- name: BankRecordBalance :exec
+INSERT INTO bank_balance (as_of, amount_cents, recorded_by) VALUES (?, ?, ?)
+ON CONFLICT (as_of) DO UPDATE SET amount_cents = excluded.amount_cents,
+  recorded_by = excluded.recorded_by, recorded_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+`
+
+type BankRecordBalanceParams struct {
+	AsOf        date.Date
+	AmountCents money.Cents
+	RecordedBy  sql.NullString
+}
+
+func (q *Queries) BankRecordBalance(ctx context.Context, arg BankRecordBalanceParams) error {
+	_, err := q.db.ExecContext(ctx, bankRecordBalance, arg.AsOf, arg.AmountCents, arg.RecordedBy)
 	return err
 }
 
@@ -220,6 +392,28 @@ func (q *Queries) BankSetting(ctx context.Context) (BankSetting, error) {
 		&i.CreditFromSetBy,
 		&i.CreditFromSetAt,
 	)
+	return i, err
+}
+
+const bankSpan = `-- name: BankSpan :one
+SELECT CAST(MIN(booked_on) AS DATE_TEXT) AS first_on, CAST(MAX(booked_on) AS DATE_TEXT) AS last_on
+FROM bank_transaction WHERE booked_on BETWEEN ?1 AND ?2
+`
+
+type BankSpanParams struct {
+	FromDate date.Date
+	ToDate   date.Date
+}
+
+type BankSpanRow struct {
+	FirstOn *date.Date
+	LastOn  *date.Date
+}
+
+func (q *Queries) BankSpan(ctx context.Context, arg BankSpanParams) (BankSpanRow, error) {
+	row := q.db.QueryRowContext(ctx, bankSpan, arg.FromDate, arg.ToDate)
+	var i BankSpanRow
+	err := row.Scan(&i.FirstOn, &i.LastOn)
 	return i, err
 }
 
@@ -291,4 +485,124 @@ func (q *Queries) BankTransactionBySource(ctx context.Context, arg BankTransacti
 	var i BankTransactionBySourceRow
 	err := row.Scan(&i.ID, &i.CategoryID)
 	return i, err
+}
+
+const bankTransactions = `-- name: BankTransactions :many
+SELECT t.id, t.booked_on, t.amount_cents, t.counterparty, t.description, t.reference, t.message,
+       t.category_id,
+       CAST(COALESCE(e.id, 0) AS INTEGER) AS entry_id,
+       CAST(COALESCE(
+         (SELECT l.member_id FROM journal_line l JOIN account a ON a.id = l.account_id AND a.role = 'receivables'
+          WHERE l.entry_id = e.id AND l.member_id IS NOT NULL LIMIT 1),
+         (SELECT l.member_id FROM journal_entry x JOIN journal_line l ON l.entry_id = x.id
+          JOIN account a ON a.id = l.account_id AND a.role = 'receivables'
+          WHERE x.source = 'kilta-suspense' AND x.source_id = CAST(e.id AS TEXT) AND l.member_id IS NOT NULL LIMIT 1),
+         CASE WHEN e.id IS NULL AND t.amount_cents > 0 AND t.reference IS NOT NULL THEN COALESCE(
+           (SELECT m.id FROM member m WHERE m.reference = t.reference),
+           (SELECT p.member_id FROM payment_alias p WHERE p.kind = 'reference' AND p.value = t.reference),
+           (SELECT i.member_id FROM invoice i WHERE i.reference = t.reference)) END,
+         0) AS INTEGER) AS member_id,
+       CAST(EXISTS (SELECT 1 FROM journal_line l JOIN account a ON a.id = l.account_id AND a.role = 'suspense'
+                    WHERE l.entry_id = e.id AND l.credit_cents > 0)
+            AND NOT EXISTS (SELECT 1 FROM journal_entry x
+                            WHERE x.source = 'kilta-suspense' AND x.source_id = CAST(e.id AS TEXT)) AS INTEGER) AS in_suspense
+FROM bank_transaction t
+LEFT JOIN journal_entry e ON e.source = t.source AND e.source_id = t.source_id
+WHERE t.booked_on BETWEEN ?1 AND ?2
+  AND (CAST(?3 AS INTEGER) = 0 OR t.category_id = ?3)
+  AND (CAST(?4 AS INTEGER) = 0 OR t.category_id IS NULL)
+ORDER BY t.booked_on DESC, t.id DESC
+`
+
+type BankTransactionsParams struct {
+	FromDate      date.Date
+	ToDate        date.Date
+	CategoryID    int64
+	Uncategorised int64
+}
+
+type BankTransactionsRow struct {
+	ID           int64
+	BookedOn     date.Date
+	AmountCents  money.Cents
+	Counterparty sql.NullString
+	Description  sql.NullString
+	Reference    sql.NullString
+	Message      sql.NullString
+	CategoryID   sql.NullInt64
+	EntryID      int64
+	MemberID     int64
+	InSuspense   int64
+}
+
+// Transactions between two days, newest first, optionally of one category
+// (or of none), with the member each one was credited to: by the payment
+// posted for it, or by the board taking it out of suspense, or else, for a
+// row that was never posted, by whose reference it carries.
+func (q *Queries) BankTransactions(ctx context.Context, arg BankTransactionsParams) ([]BankTransactionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, bankTransactions,
+		arg.FromDate,
+		arg.ToDate,
+		arg.CategoryID,
+		arg.Uncategorised,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BankTransactionsRow
+	for rows.Next() {
+		var i BankTransactionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.BookedOn,
+			&i.AmountCents,
+			&i.Counterparty,
+			&i.Description,
+			&i.Reference,
+			&i.Message,
+			&i.CategoryID,
+			&i.EntryID,
+			&i.MemberID,
+			&i.InSuspense,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const bankYears = `-- name: BankYears :many
+SELECT DISTINCT CAST(substr(booked_on, 1, 4) AS INTEGER) AS year
+FROM bank_transaction ORDER BY year DESC
+`
+
+func (q *Queries) BankYears(ctx context.Context) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, bankYears)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var year int64
+		if err := rows.Scan(&year); err != nil {
+			return nil, err
+		}
+		items = append(items, year)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

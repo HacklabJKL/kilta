@@ -263,6 +263,19 @@ the page's review does.
   statement (`IsPayout`), and the importer marks those rows, so they settle
   what the provider owed instead of crediting anyone.
 
+### Finance pages
+
+`/finance` (board only) shows the bank account by year: income and spending
+by the bank's category, and balances. Balances are never summed from zero:
+the board records the bank's balance on a day (31.12., say), every other one
+follows from the nearest recorded one and the transactions in between, and
+each recorded balance is checked against the one before it.
+`/finance/transactions` lists them, each linked to the member it credited.
+`/finance/suspense` lists payments no reference matched: the board matches
+one to a member (recorded in their history) or marks it as not a member's
+payment (other income). A payer whose name matches exactly one member's is
+suggested, never matched automatically.
+
 ### Dates, timestamps and money
 
 Three column types say what a value is. Declare a column with one, add its

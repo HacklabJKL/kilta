@@ -244,6 +244,8 @@ var fi = Messages{
 			return "Kirjaus"
 		case "reverse":
 			return "Peruminen"
+		case "suspense-resolved":
+			return "Kohdistettu maksu"
 		}
 		return a
 	},
@@ -550,6 +552,8 @@ var en = Messages{
 			return "Entry"
 		case "reverse":
 			return "Reversal"
+		case "suspense-resolved":
+			return "Payment matched"
 		}
 		return a
 	},
