@@ -45,6 +45,8 @@ func plural(n int, one, many string) string {
 	return many
 }
 
+func fiDate(d date.Date) string { return d.Time().Format("2.1.2006") }
+
 func plainMoney(c money.Cents, l Lang) string {
 	s := c.String()
 	if l == Finnish {
@@ -121,8 +123,17 @@ func importIssueFI(i registry.Issue) string {
 		return fmt.Sprintf("Seuraava veloitusajo veloittaa %d %s (%s), yhteensä %s.", len(i.Months), plural(len(i.Months), "kuukauden", "kuukautta"), months(Finnish, i.Months), plainMoney(i.Amount, Finnish))
 	case registry.ChargedAfterEnd:
 		return "Rekisteri veloitti päättymisen jälkeen (viimeksi " + months(Finnish, []date.Period{i.Date}) + ")."
-	case registry.DoorNotGranted:
-		return fmt.Sprintf("SSH-avaimet (%d) tallennetaan, mutta oven avausoikeutta ei anneta, koska jäsenyys ei ole voimassa.", i.N)
+	case registry.DoorByHand:
+		return fmt.Sprintf("SSH-avaimet (%d) tallennetaan ilman oven avausoikeutta, koska maksu ei sisällä sitä. Hallitus antaa sen käsin, jos kuuluu.", i.N)
+	case registry.DoorGranted:
+		if i.Until != nil {
+			return fmt.Sprintf("Maksu sisältää kulkuoikeuden: oven avausoikeus %s–%s, päättyy jäsenyyden mukana. Palaavalle hallitus antaa sen uudelleen.", fiDate(i.Date), fiDate(*i.Until))
+		}
+		return fmt.Sprintf("Maksu sisältää kulkuoikeuden: oven avausoikeus %s alkaen.", fiDate(i.Date))
+	case registry.OddFee:
+		return fmt.Sprintf("Maksu %s ei ole 5, 10, 15 eikä 20 €. Oven avausoikeutta ei anneta; hallitus päättää siitä.", plainMoney(i.Amount, Finnish))
+	case registry.FeeChangesLater:
+		return fmt.Sprintf("Maksu muuttuu %s summaan %s, joten sen luokka on epäselvä. Oven avausoikeutta ei anneta; hallitus päättää siitä.", fiDate(i.Date), plainMoney(i.Amount, Finnish))
 	}
 	return string(i.Code)
 }
@@ -195,8 +206,17 @@ func importIssueEN(i registry.Issue) string {
 		return fmt.Sprintf("The next accrual run will charge %d %s (%s), %s in all.", len(i.Months), plural(len(i.Months), "month", "months"), months(English, i.Months), plainMoney(i.Amount, English))
 	case registry.ChargedAfterEnd:
 		return "The registry charged after the end month (last " + months(English, []date.Period{i.Date}) + ")."
-	case registry.DoorNotGranted:
-		return fmt.Sprintf("%d SSH %s kept, but door access is not granted: the membership is not active.", i.N, plural(i.N, "key is", "keys are"))
+	case registry.DoorByHand:
+		return fmt.Sprintf("%d SSH %s kept without door access, as the fee does not pay for it. The board grants it by hand where it is due.", i.N, plural(i.N, "key is", "keys are"))
+	case registry.DoorGranted:
+		if i.Until != nil {
+			return fmt.Sprintf("The fee includes door access: door.unlock from %s, revoked on %s with the membership. The board grants it again to someone who returns.", i.Date, *i.Until)
+		}
+		return fmt.Sprintf("The fee includes door access: door.unlock from %s.", i.Date)
+	case registry.OddFee:
+		return fmt.Sprintf("The fee %s is not 5, 10, 15 or 20 €. No door access is granted; the board decides.", plainMoney(i.Amount, English))
+	case registry.FeeChangesLater:
+		return fmt.Sprintf("The fee changes to %s on %s, so what it pays for is unclear. No door access is granted; the board decides.", plainMoney(i.Amount, English), i.Date)
 	}
 	return string(i.Code)
 }

@@ -66,8 +66,18 @@ func importFiles(ctx context.Context, labs *lab.Registry, args []string) error {
 		return err
 	}
 	counts := map[registry.Tier]int{}
+	door, keysOnly := 0, 0
+	classes := map[registry.FeeClass]int{}
 	for _, p := range review.Members {
 		counts[p.Tier()]++
+		if p.Importable() {
+			classes[p.FeeClass]++
+			if p.Door {
+				door++
+			} else if len(p.Keys) > 0 {
+				keysOnly++
+			}
+		}
 		printPlan(os.Stdout, m, p)
 	}
 	if len(review.Unknown) > 0 {
@@ -78,17 +88,29 @@ func importFiles(ctx context.Context, labs *lab.Registry, args []string) error {
 	}
 	fmt.Printf("\n%d ready, %d to check, %d cannot be imported, %d already imported, %d not recognised.\n",
 		counts[registry.Ready], counts[registry.Check], counts[registry.Blocked], counts[registry.Done], len(review.Unknown))
+	if len(classes) > 0 {
+		fmt.Print("Fees of the members to import:")
+		for _, c := range []registry.FeeClass{registry.BasicDiscounted, registry.BasicRegular, registry.DoorDiscounted, registry.DoorRegular, registry.Unclassified} {
+			if classes[c] > 0 {
+				fmt.Printf(" %d %s;", classes[c], m.ImportFeeClass(c))
+			}
+		}
+		fmt.Println()
+	}
+	if door+keysOnly > 0 {
+		fmt.Println(m.ImportDoorSummary(door, keysOnly))
+	}
 	if *dry {
 		return nil
 	}
 
 	lm := i18n.For(i18n.Lang(l.DefaultLanguage))
-	words := registry.Words{Fee: lm.ImportFeeName, Payment: lm.ImportPaymentWord, Adjustment: lm.ImportAdjustmentWord}
+	words := registry.Words{Fee: lm.ImportFeeName, Door: lm.ImportDoorFeeName, Payment: lm.ImportPaymentWord, Adjustment: lm.ImportAdjustmentWord}
 	actor := "kilta import"
 	if u := os.Getenv("USER"); u != "" {
 		actor += " (" + u + ")"
 	}
-	imported, failed := 0, 0
+	imported, failed, importedDoor, importedKeysOnly := 0, 0, 0, 0
 	for _, p := range review.Members {
 		if !p.Importable() {
 			continue
@@ -111,9 +133,17 @@ func importFiles(ctx context.Context, labs *lab.Registry, args []string) error {
 			continue
 		}
 		imported++
+		if out.Door {
+			importedDoor++
+		} else if out.Keys > 0 {
+			importedKeysOnly++
+		}
 		fmt.Printf("%s: imported as member %d, %d ledger entries, balance %s\n", p.FileName, out.MemberID, out.Entries, out.Balance)
 	}
 	fmt.Printf("\nImported %d, failed %d.\n", imported, failed)
+	if importedDoor+importedKeysOnly > 0 {
+		fmt.Println(m.ImportDoorSummary(importedDoor, importedKeysOnly))
+	}
 	if failed > 0 {
 		return fmt.Errorf("%d files failed to import", failed)
 	}
@@ -180,7 +210,19 @@ func printPlan(w io.Writer, m *i18n.Messages, p *registry.Plan) {
 		fmt.Fprintf(w, ", ended %s", string(p.EndMonth)[:7])
 	}
 	if p.HasFee {
-		fmt.Fprintf(w, ", fee %s from %s", p.Fee, string(p.FeeFrom)[:7])
+		parts := make([]string, len(p.FeeCharges))
+		for i, c := range p.FeeCharges {
+			parts[i] = c.Amount.String()
+		}
+		fmt.Fprintf(w, ", fee %s from %s (%s)", strings.Join(parts, " + "), string(p.FeeFrom)[:7], m.ImportFeeClass(p.FeeClass))
+	}
+	if p.Door {
+		fmt.Fprintf(w, ", door access from %s", p.DoorFrom)
+		if p.DoorUntil != nil {
+			fmt.Fprintf(w, " until %s", *p.DoorUntil)
+		}
+	} else {
+		fmt.Fprint(w, ", no door access")
 	}
 	fmt.Fprintln(w)
 	for _, set := range []struct {

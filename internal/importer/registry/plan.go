@@ -25,7 +25,7 @@ const Source = "registry"
 // ChangeAction is the member_change action that records an import.
 const ChangeAction = "import.registry"
 
-// DoorCapability is what an imported SSH key lets its member do.
+// DoorCapability is what a fee with door access grants.
 const DoorCapability = "door.unlock"
 
 // Statuses a file can be imported with, in the order the page offers them.
@@ -66,7 +66,8 @@ type Entry struct {
 	SourceID string
 }
 
-// Key is an SSH public key to store as a door credential.
+// Key is an SSH public key, stored as a credential. Door access is not
+// granted with it: that is a privilege the board gives by hand.
 type Key struct {
 	Value string // "<type> <base64>", without the comment
 	Label string
@@ -87,21 +88,30 @@ type Plan struct {
 	Data     []byte
 	SHA256   string
 
-	ID            int64
-	Reference     string // derived from the id
-	OldReference  string // the file's own, when it differs; kept as an alias
-	FirstNames    string
-	LastName      string
-	Nick, Email   string
-	Language      string // "fi", "en" or empty for the lab's default
-	Municipality  string
-	JoinedOn      *date.Date
-	Status        membership.Status
-	EndMonth      date.Period // the month membership ended, if it has
-	FileJoinedOn  *date.Date  // the file's date line, whatever the status
-	Fee           money.Cents // the fee from FeeFrom on
-	FeeFrom       date.Period
-	HasFee        bool
+	ID           int64
+	Reference    string // derived from the id
+	OldReference string // the file's own, when it differs; kept as an alias
+	FirstNames   string
+	LastName     string
+	Nick, Email  string
+	Language     string // "fi", "en" or empty for the lab's default
+	Municipality string
+	JoinedOn     *date.Date
+	Status       membership.Status
+	EndMonth     date.Period // the month membership ended, if it has
+	FileJoinedOn *date.Date  // the file's date line, whatever the status
+	Fee          money.Cents // the fee from FeeFrom on
+	FeeFrom      date.Period
+	HasFee       bool
+	FeeClass     FeeClass
+	// The recurring charges Fee becomes from FeeFrom on: the basic
+	// membership and, for a fee with door access, the door on its own.
+	FeeCharges []FeeCharge
+	// Door access (door.unlock) for a fee that pays for it: granted from
+	// DoorFrom and, for a membership that has ended, revoked on DoorUntil.
+	Door          bool
+	DoorFrom      date.Date
+	DoorUntil     *date.Date
 	Entries       []Entry
 	Keys          []Key
 	Balance       money.Cents // the sum of the file's ledger
@@ -170,6 +180,10 @@ var monthRE = regexp.MustCompile(`^\d{4}-\d{2}$`)
 //   - Two charges in one month: the books hold one per period, and merging
 //     them would change the balance.
 //   - An SSH key another member holds.
+//
+// SSH keys are stored for every status, but door access (door.unlock) is
+// never granted by an import: it is a privilege the board gives particular
+// members by hand, often with a fee of its own.
 func PlanFile(ctx context.Context, q *labdb.Queries, name string, data []byte, status membership.Status, today date.Date, o Overrides) (Plan, error) {
 	f := Parse(name, data, today)
 	sum := sha256.Sum256(data)
@@ -308,9 +322,18 @@ func PlanFile(ctx context.Context, q *labdb.Queries, name string, data []byte, s
 		if p.LastCharge != "" {
 			p.FeeFrom = date.NextPeriod(p.LastCharge)
 		}
+		p.FeeClass = ClassOf(p.Fee)
+		if on, then := laterChange(f.Fees, today); on != "" {
+			// What the fee is for after it changes is anyone's guess.
+			p.FeeClass = Unclassified
+			p.warn(Issue{Code: FeeChangesLater, Date: on, Amount: then})
+		} else if p.FeeClass == Unclassified {
+			p.warn(Issue{Code: OddFee, Amount: p.Fee})
+		}
 		if len(f.Fees) > 1 {
 			p.warn(Issue{Code: SeveralFees, N: len(f.Fees), Amount: p.Fee})
 		}
+		p.FeeCharges = split(p.Fee, p.FeeClass)
 	}
 
 	if endReasons[p.Status] != "" && f.JoinedOn != nil {
@@ -358,8 +381,24 @@ func PlanFile(ctx context.Context, q *labdb.Queries, name string, data []byte, s
 		}
 		p.Keys = append(p.Keys, Key{Value: key, Label: f.KeyName})
 	}
-	if len(p.Keys) > 0 && p.Status != membership.Active {
-		p.Notes = append(p.Notes, Issue{Code: DoorNotGranted, N: len(p.Keys)})
+	// A fee of 15 or 20 € pays for the door, so door access comes with it,
+	// from when the file shows the member paying that fee. When membership
+	// has ended, so has door access: coming back does not bring it back,
+	// the board grants it again.
+	if p.FeeClass.Door() {
+		from := doorSince(p.Entries, p.Fee, p.FeeFrom)
+		until := (*date.Date)(nil)
+		if end := p.EndedOn(); end != nil {
+			d := date.DaysAfter(*end, 1)
+			until = &d
+		}
+		if until == nil || from <= *until {
+			p.Door, p.DoorFrom, p.DoorUntil = true, from, until
+			p.Notes = append(p.Notes, Issue{Code: DoorGranted, Date: from, Until: until})
+		}
+	}
+	if len(p.Keys) > 0 && !p.Door {
+		p.Notes = append(p.Notes, Issue{Code: DoorByHand, N: len(p.Keys)})
 	}
 	if len(f.Unknown) > 0 {
 		lines := make([]string, len(f.Unknown))

@@ -59,7 +59,7 @@ birthyear 1900
 2026-03-02       10   TESTI JASEN
 `
 
-var words = registry.Words{Fee: "Jäsenmaksu", Payment: "Maksu", Adjustment: "Oikaisu"}
+var words = registry.Words{Fee: "Jäsenmaksu", Door: "Kulkuoikeus", Payment: "Maksu", Adjustment: "Oikaisu"}
 
 func open(t *testing.T) *sql.DB {
 	t.Helper()
@@ -183,7 +183,7 @@ func TestImportingWritesTheMemberAndTheBalanceMatchesTheFile(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
 	out := apply(t, conn, plan(t, conn, file, membership.Active, registry.Overrides{}))
-	if out != (registry.Outcome{MemberID: 7, Entries: 6, Balance: -1000}) {
+	if out != (registry.Outcome{MemberID: 7, Entries: 6, Balance: -1000, Keys: 1}) {
 		t.Errorf("outcome %+v", out)
 	}
 	q := labdb.New(conn)
@@ -223,14 +223,15 @@ func TestImportingWritesTheMemberAndTheBalanceMatchesTheFile(t *testing.T) {
 	if rows[0].LastChargedPeriod == nil || *rows[0].LastChargedPeriod != "2026-04-01" {
 		t.Errorf("charged to %v", rows[0].LastChargedPeriod)
 	}
-	// The SSH key is a door credential, and an active member may open it.
+	// The SSH key is stored, but a 10 € fee does not pay for the door, so
+	// no door access comes with it.
 	var kind, value string
 	if err := conn.QueryRow("SELECT kind, value FROM access_token WHERE member_id = 7").Scan(&kind, &value); err != nil {
 		t.Fatal(err)
 	}
 	var grants int
 	conn.QueryRow("SELECT COUNT(*) FROM member_capability WHERE member_id = 7 AND capability = 'door.unlock' AND revoked_on IS NULL").Scan(&grants)
-	if kind != "ssh" || value != key || grants != 1 {
+	if kind != "ssh" || value != key || grants != 0 {
 		t.Errorf("token %s %q, %d grants", kind, value, grants)
 	}
 	var action string
@@ -379,7 +380,7 @@ func TestAPausedMemberEndsInTheLastMonthTheFileCharged(t *testing.T) {
 	if len(p.Blockers) > 0 || p.EndMonth != "2026-03-01" || *p.EndedOn() != "2026-03-31" {
 		t.Fatalf("end %s, blockers %v", p.EndMonth, codes(p.Blockers))
 	}
-	if !has(p.Notes, registry.DoorNotGranted) {
+	if !has(p.Notes, registry.DoorByHand) {
 		t.Errorf("notes %v", codes(p.Notes))
 	}
 	apply(t, conn, p)
@@ -515,13 +516,21 @@ func TestMonthsAfterTheLastChargeAreChargedByAccrual(t *testing.T) {
 func TestOnlyTheCurrentFeeIsImported(t *testing.T) {
 	conn := open(t)
 	p := plan(t, conn, strings.Replace(file, "fee     10", "fee     20,15 2024-05-05", 1), membership.Active, registry.Overrides{})
-	if p.Fee != 2000 || !has(p.Warnings, registry.SeveralFees) {
-		t.Errorf("fee %s, warnings %v", p.Fee, codes(p.Warnings))
+	if p.Fee != 2000 || p.FeeClass != registry.DoorRegular || !has(p.Warnings, registry.SeveralFees) {
+		t.Errorf("fee %s (%s), warnings %v", p.Fee, p.FeeClass, codes(p.Warnings))
 	}
-	// A discount that has not expired yet is the fee now.
+	// A discount that has not expired yet is the fee now, but what the fee
+	// pays for once it changes is for the board to decide: no door access.
 	p = plan(t, conn, strings.Replace(file, "fee     10", "fee     20,15 2027-01-01", 1), membership.Active, registry.Overrides{})
-	if p.Fee != 1500 {
-		t.Errorf("fee %s", p.Fee)
+	if p.Fee != 1500 || p.FeeClass != registry.Unclassified || p.Door || !has(p.Warnings, registry.FeeChangesLater) {
+		t.Errorf("fee %s (%s), door %v, warnings %v", p.Fee, p.FeeClass, p.Door, codes(p.Warnings))
+	}
+	if len(p.FeeCharges) != 1 || p.FeeCharges[0].Amount != 1500 {
+		t.Errorf("charges %+v", p.FeeCharges)
+	}
+	// A fee that ran out in the past changes nothing from now on.
+	if p := plan(t, conn, strings.Replace(file, "fee     10", "fee     10 2020-01-01", 1), membership.Active, registry.Overrides{}); p.FeeClass != registry.BasicRegular || has(p.Warnings, registry.FeeChangesLater) {
+		t.Errorf("an old dated fee: class %s, warnings %v", p.FeeClass, codes(p.Warnings))
 	}
 }
 
@@ -602,5 +611,115 @@ func TestParse(t *testing.T) {
 		if first, last := registry.SplitName(name); first != want[0] || last != want[1] {
 			t.Errorf("%s: %q %q", name, first, last)
 		}
+	}
+}
+
+// doorFile is an obviously fake member who pays 20 €: 10 € until January,
+// 20 € (with the door) from February.
+var doorFile = `email ovi@example.invalid
+fee     20
+date    2025-11-20
+id      21
+ref     RF71100212
+keyID   ` + fakeKey(5) + ` ovi@laptop
+--
+2025-12-01      -10
+2026-01-01      -10
+2026-01-05       20   OVI
+2026-02-01      -20
+2026-03-01      -20
+2026-03-02       40   OVI
+`
+
+func TestEachFeeClass(t *testing.T) {
+	conn := open(t)
+	for _, c := range []struct {
+		fee     string
+		class   registry.FeeClass
+		charges []money.Cents
+		door    bool
+	}{
+		{"5", registry.BasicDiscounted, []money.Cents{500}, false},
+		{"10", registry.BasicRegular, []money.Cents{1000}, false},
+		{"15", registry.DoorDiscounted, []money.Cents{500, 1000}, true},
+		{"20", registry.DoorRegular, []money.Cents{1000, 1000}, true},
+		{"12", registry.Unclassified, []money.Cents{1200}, false},
+		{"0", registry.Unclassified, []money.Cents{0}, false},
+	} {
+		p := plan(t, conn, strings.Replace(file, "fee     10", "fee     "+c.fee, 1), membership.Active, registry.Overrides{})
+		var charges []money.Cents
+		for _, fc := range p.FeeCharges {
+			charges = append(charges, fc.Amount)
+		}
+		if p.FeeClass != c.class || !slices.Equal(charges, c.charges) || p.Door != c.door {
+			t.Errorf("fee %s: class %s, charges %v, door %v", c.fee, p.FeeClass, charges, p.Door)
+		}
+		if odd := has(p.Warnings, registry.OddFee); odd != (c.class == registry.Unclassified) {
+			t.Errorf("fee %s: odd-fee warning %v", c.fee, odd)
+		}
+		if byHand := has(p.Notes, registry.DoorByHand); byHand == c.door {
+			t.Errorf("fee %s: door-by-hand note %v", c.fee, byHand)
+		}
+	}
+}
+
+func TestAFeeWithTheDoorGrantsDoorAccessFromWhenItWasPaid(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	p := plan(t, conn, doorFile, membership.Active, registry.Overrides{})
+	if len(p.Blockers) > 0 || !p.Door || p.DoorFrom != "2026-02-01" || p.DoorUntil != nil {
+		t.Fatalf("door %v from %s until %v, blockers %v", p.Door, p.DoorFrom, p.DoorUntil, codes(p.Blockers))
+	}
+	out := apply(t, conn, p)
+	if !out.Door || out.Balance != 0 {
+		t.Errorf("outcome %+v", out)
+	}
+	var granted string
+	var revoked sql.NullString
+	if err := conn.QueryRow("SELECT granted_on, revoked_on FROM member_capability WHERE member_id = 21 AND capability = 'door.unlock'").Scan(&granted, &revoked); err != nil {
+		t.Fatal(err)
+	}
+	if granted != "2026-02-01" || revoked.Valid {
+		t.Errorf("granted %s, revoked %v", granted, revoked)
+	}
+	// The fee from now on is the membership and the door as two charges,
+	// so the board can end the door on its own.
+	rows, err := labdb.New(conn).RecurringChargesOfMember(ctx, 21)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var running []string
+	for _, r := range rows {
+		if r.AmountCents > 0 {
+			running = append(running, r.Name+" "+r.AmountCents.String()+" "+string(r.StartsOn))
+		}
+	}
+	if !slices.Equal(running, []string{"Jäsenmaksu 10.00 2026-04-01", "Kulkuoikeus 10.00 2026-04-01"}) {
+		t.Errorf("recurring charges %v", running)
+	}
+	if n := accrue(t, conn, 21, "2026-04-30"); n != 2 {
+		t.Errorf("accrual posted %d for April", n)
+	}
+	if _, b := balance(t, conn, 21); b != -2000 {
+		t.Errorf("balance after April %s", b)
+	}
+}
+
+func TestDoorAccessEndsWithAnEndedMembership(t *testing.T) {
+	conn := open(t)
+	p := plan(t, conn, doorFile, membership.Former, registry.Overrides{})
+	if !p.Door || p.DoorUntil == nil || *p.DoorUntil != "2026-04-01" {
+		t.Fatalf("door %v until %v", p.Door, p.DoorUntil)
+	}
+	apply(t, conn, p)
+	var revoked string
+	conn.QueryRow("SELECT revoked_on FROM member_capability WHERE member_id = 21").Scan(&revoked)
+	if revoked != "2026-04-01" {
+		t.Errorf("revoked on %q", revoked)
+	}
+	// Ended before it started: no door access at all.
+	p = plan(t, conn, strings.Replace(doorFile, "id      21", "id      22", 1), membership.Former, registry.Overrides{EndMonth: "2025-12"})
+	if p.Door || !has(p.Notes, registry.DoorByHand) {
+		t.Errorf("door %v, notes %v", p.Door, codes(p.Notes))
 	}
 }

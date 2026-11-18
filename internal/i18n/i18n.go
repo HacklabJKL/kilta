@@ -143,9 +143,15 @@ type Messages struct {
 	ImportOpenMember     string
 	ImportMore           string
 	ImportIssue          func(registry.Issue) string
-	ImportFeeName        string // the recurring charge an import creates, in the lab's books
-	ImportPaymentWord    string // a payment line without a note
-	ImportAdjustmentWord string // an adjustment without a note
+	ImportFeeName        string                          // the recurring charge an import creates, in the lab's books
+	ImportPaymentWord    string                          // a payment line without a note
+	ImportAdjustmentWord string                          // an adjustment without a note
+	ImportDoorFeeName    string                          // the door access part of a fee, in the lab's books
+	ImportDoorSummary    func(door, keysOnly int) string // who gets door access, and who has keys without it
+	ImportFeeClass       func(registry.FeeClass) string
+	ImportDoor           string                          // door access
+	ImportDoorFrom       func(from, until string) string // until is empty while it lasts
+	ImportNoDoor         string
 }
 
 // For returns the messages in a language, Finnish if it is not one we have.

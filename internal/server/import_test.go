@@ -19,6 +19,8 @@ const (
 		"2025-12-01 -10\n2025-12-05 20 TESTI TUOTU\n2026-01-01 -10\n"
 	// Id 1 is a member added in Kilta, not imported: never overwritten.
 	takenFile = "fee 10\ndate 2025-11-20\nid 1\n--\n2025-12-01 -10\n"
+	// 20 € includes door access.
+	doorFile = "fee 20\ndate 2025-11-20\nid 8\n--\n2025-12-01 -20\n2025-12-03 20\n"
 )
 
 func upload(t *testing.T, c *http.Client, url string, files map[string]string) (*http.Response, string) {
@@ -67,12 +69,13 @@ func TestTheBoardImportsMemberFiles(t *testing.T) {
 	}
 
 	res, page := upload(t, c, w.jklURL+"/import/preview", map[string]string{
-		"Testi_Tuotu": importFile, "Varattu_Numero": takenFile, "notes.txt": "nothing to see here\n",
+		"Testi_Tuotu": importFile, "Varattu_Numero": takenFile, "Ovi_Jasen": doorFile, "notes.txt": "nothing to see here\n",
 	})
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("preview: %d\n%s", res.StatusCode, page)
 	}
-	for _, want := range []string{"notes.txt", "RF27100078", "201704118", "belongs to a member who was not imported"} {
+	for _, want := range []string{"notes.txt", "RF27100078", "201704118", "belongs to a member who was not imported",
+		"1 member gets door access", "membership and door access", "10.00 + 10.00"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the review does not say %q", want)
 		}
@@ -89,12 +92,18 @@ func TestTheBoardImportsMemberFiles(t *testing.T) {
 	}
 	b, _ := io.ReadAll(res.Body)
 	res.Body.Close()
-	if !strings.Contains(string(b), "imported as member 7: 3 ledger entries, balance 0.00") {
+	if !strings.Contains(string(b), "imported as member 7: 3 ledger entries, balance 0.00") ||
+		!strings.Contains(string(b), "1 member gets door access") {
 		t.Fatalf("result:\n%s", b)
 	}
 	m, err := w.jkl.Q.GetMember(context.Background(), 7)
 	if err != nil || m.LastName.String != "Tuotu" {
 		t.Fatalf("member 7: %+v %v", m, err)
+	}
+	var grants int
+	w.jkl.DB.QueryRow("SELECT COUNT(*) FROM member_capability WHERE capability = 'door.unlock'").Scan(&grants)
+	if grants != 1 {
+		t.Errorf("%d door grants, want 1 (member 8 only)", grants)
 	}
 	if m1, _ := w.jkl.Q.GetMember(context.Background(), 1); m1.LastName.String != "Jyväskyläläinen" {
 		t.Error("member 1 was overwritten")

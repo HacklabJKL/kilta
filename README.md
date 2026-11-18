@@ -161,8 +161,17 @@ file (same number of entries, same balance to the cent), or rolled back.
   posted twice. Two charges in one month are refused.
 - **The fee from the first month the file has not charged.** Past months keep
   the file's amounts; months it skipped are reported and never charged.
-- **SSH keys** become `ssh` access tokens; an active member is granted
-  `door.unlock`. A key someone else holds is refused.
+- **What the fee pays for.** 5 and 10 € are the basic membership (discounted
+  and regular); 15 and 20 € are that plus 10 € for door access, and become
+  two recurring charges, the membership and the door, so the door can be
+  ended on its own. Any other fee, or one the file says will change, is
+  left to the board, with a warning.
+- **Door access comes with the fee, never with a key.** A 15 or 20 € fee
+  grants `door.unlock` from the first month the file shows it being paid; a
+  membership that has ended revokes it the day after, so coming back does
+  not bring it back. SSH keys become `ssh` access tokens for everyone; with
+  no door fee they open nothing until the board grants access by hand. A key
+  someone else holds is refused.
 - **Dropping a file again is safe**: an imported file shows as already
   imported, and a changed version is refused. Import only creates.
 

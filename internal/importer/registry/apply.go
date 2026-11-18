@@ -18,6 +18,7 @@ import (
 // in the lab's language.
 type Words struct {
 	Fee        string // the recurring charge: "Jäsenmaksu"
+	Door       string // the door access part of a fee: "Kulkuoikeus"
 	Payment    string // a payment line without a note of its own
 	Adjustment string // an adjustment without a note of its own
 }
@@ -27,6 +28,8 @@ type Outcome struct {
 	MemberID int64
 	Entries  int
 	Balance  money.Cents
+	Keys     int  // SSH keys stored
+	Door     bool // granted door access
 }
 
 // ErrCheckFailed means the member as written did not match the file, and
@@ -101,11 +104,14 @@ func Apply(ctx context.Context, db *sql.DB, p Plan, actor string, today date.Dat
 			return Outcome{}, err
 		}
 	}
-	if p.HasFee {
+	for _, c := range p.FeeCharges {
+		name, note := words.Fee, "The fee in the old registry, from the first month it had not charged."
+		if c.Part == DoorAccess {
+			name, note = words.Door, "Door access, part of the old registry's fee, from the first month it had not charged."
+		}
 		if _, err := q.AddRecurringCharge(ctx, labdb.AddRecurringChargeParams{
-			MemberID: id, Name: words.Fee, AmountCents: p.Fee, EveryMonths: 1, StartsOn: p.FeeFrom,
-			IncomeAccountID: accounts[ledger.MembershipIncome],
-			Note:            optional("The fee in the old registry, from the first month it had not charged."),
+			MemberID: id, Name: name, AmountCents: c.Amount, EveryMonths: 1, StartsOn: p.FeeFrom,
+			IncomeAccountID: accounts[ledger.MembershipIncome], Note: optional(note),
 		}); err != nil {
 			return Outcome{}, err
 		}
@@ -163,13 +169,11 @@ func Apply(ctx context.Context, db *sql.DB, p Plan, actor string, today date.Dat
 			return Outcome{}, fmt.Errorf("adding an SSH key: %w", err)
 		}
 	}
-	// Only someone who is a member now may open the door; whoever comes
-	// back is granted it again then.
-	if len(p.Keys) > 0 && p.Status == membership.Active {
+	// Door access comes with a fee that pays for it, never with a key: it
+	// is a privilege the board gives particular members.
+	if p.Door {
 		if err := q.ImportGrantCapability(ctx, labdb.ImportGrantCapabilityParams{
-			// When the old registry granted it is not recorded; this is when
-			// Kilta did.
-			MemberID: id, Capability: DoorCapability, GrantedOn: today,
+			MemberID: id, Capability: DoorCapability, GrantedOn: p.DoorFrom, RevokedOn: p.DoorUntil,
 		}); err != nil {
 			return Outcome{}, err
 		}
@@ -179,6 +183,7 @@ func Apply(ctx context.Context, db *sql.DB, p Plan, actor string, today date.Dat
 		File: p.FileName, SHA256: p.SHA256, Status: p.Status, EndedOn: p.EndedOn(),
 		FirstNames: p.FirstNames, LastName: p.LastName,
 		Entries: len(p.Entries), BalanceCents: p.Balance, SSHKeys: len(p.Keys),
+		FeeClass: p.FeeClass, DoorFrom: doorFrom(p), DoorUntil: p.DoorUntil,
 		OldReference: p.OldReference,
 	})
 	if err != nil {
@@ -201,7 +206,7 @@ func Apply(ctx context.Context, db *sql.DB, p Plan, actor string, today date.Dat
 	if err := tx.Commit(); err != nil {
 		return Outcome{}, err
 	}
-	return Outcome{MemberID: id, Entries: len(p.Entries), Balance: p.Balance}, nil
+	return Outcome{MemberID: id, Entries: len(p.Entries), Balance: p.Balance, Keys: len(p.Keys), Door: p.Door}, nil
 }
 
 // changeDetail is what member_change records about an import.
@@ -215,7 +220,17 @@ type changeDetail struct {
 	Entries      int               `json:"entries"`
 	BalanceCents money.Cents       `json:"balance_cents"`
 	SSHKeys      int               `json:"ssh_keys,omitempty"`
+	FeeClass     FeeClass          `json:"fee_class,omitempty"`
+	DoorFrom     *date.Date        `json:"door_from,omitempty"`
+	DoorUntil    *date.Date        `json:"door_until,omitempty"`
 	OldReference string            `json:"old_reference,omitempty"`
+}
+
+func doorFrom(p Plan) *date.Date {
+	if !p.Door {
+		return nil
+	}
+	return &p.DoorFrom
 }
 
 func or(s, fallback string) string {

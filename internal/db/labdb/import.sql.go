@@ -96,17 +96,23 @@ func (q *Queries) ImportCreateMember(ctx context.Context, arg ImportCreateMember
 }
 
 const importGrantCapability = `-- name: ImportGrantCapability :exec
-INSERT INTO member_capability (member_id, capability, granted_on) VALUES (?, ?, ?)
+INSERT INTO member_capability (member_id, capability, granted_on, revoked_on) VALUES (?, ?, ?, ?)
 `
 
 type ImportGrantCapabilityParams struct {
 	MemberID   int64
 	Capability string
 	GrantedOn  date.Date
+	RevokedOn  *date.Date
 }
 
 func (q *Queries) ImportGrantCapability(ctx context.Context, arg ImportGrantCapabilityParams) error {
-	_, err := q.db.ExecContext(ctx, importGrantCapability, arg.MemberID, arg.Capability, arg.GrantedOn)
+	_, err := q.db.ExecContext(ctx, importGrantCapability,
+		arg.MemberID,
+		arg.Capability,
+		arg.GrantedOn,
+		arg.RevokedOn,
+	)
 	return err
 }
 
