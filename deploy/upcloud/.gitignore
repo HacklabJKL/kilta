@@ -1,0 +1,7 @@
+.terraform/
+*.tfplan
+# The state belongs in the bucket; never commit a local copy.
+*.tfstate
+*.tfstate.*
+# Local credentials for running tofu by hand; see README.md.
+.env

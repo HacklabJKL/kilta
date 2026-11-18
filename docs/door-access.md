@@ -69,7 +69,7 @@ the lab's realm, for example `jkl-door`:
   the lab's door roles.
 - Add the client to the lab's API clients, next to the CLI's:
   `kilta lab signin -api-clients "kilta-cli jkl-door" …`, or
-  `KILTA_OIDC_API_CLIENTS` on Dina.
+  `KILTA_OIDC_API_CLIENTS` when deployed.
 
 The lab's **door roles** (`door` unless set otherwise) may call
 `POST /api/access/check` and nothing else: a door token reads no member's
@@ -80,7 +80,7 @@ kilta lab door-roles jyvaskyla "door"        # a client role is written client:r
 kilta lab door-roles jyvaskyla ""            # only the board may ask
 ```
 
-On Dina, where there is no shell, set `KILTA_DOOR_ROLES` and `deploy/start.sh`
+When deployed, set `KILTA_DOOR_ROLES` and `deploy/start.sh`
 applies it at boot. Left unset, the lab keeps what it has.
 
 ## The check

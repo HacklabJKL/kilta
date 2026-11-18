@@ -1,0 +1,76 @@
+#cloud-config
+# Rendered by ../server.tf. Changing this file, or anything it pulls in,
+# replaces the server; see the comment at the top of server.tf.
+
+ssh_pwauth: false
+disable_root: true
+
+# The host key comes from the OpenTofu state, so it survives the server being
+# replaced and CI's known_hosts stays valid. Since an ed25519 key is given,
+# none is generated, and no other kind is made.
+ssh_deletekeys: true
+ssh_genkeytypes: [ed25519]
+ssh_keys:
+  ed25519_private: |
+    ${indent(4, host_private_key)}
+  ed25519_public: ${host_public_key}
+
+package_update: true
+package_upgrade: true
+packages:
+  - caddy
+  - curl
+  - docker.io
+  - unattended-upgrades
+
+users:
+  - name: admin
+    groups: [sudo]
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    shell: /bin/bash
+    lock_passwd: true
+    ssh_authorized_keys:
+%{ for key in admin_ssh_keys ~}
+      - ${jsonencode(key)}
+%{ endfor ~}
+  # CI. The key can run kilta-deploy and nothing else: no shell, no
+  # forwarding, and not in the docker group, which would amount to root.
+  - name: deploy
+    shell: /bin/sh
+    lock_passwd: true
+    ssh_authorized_keys:
+      - 'restrict,command="sudo -n /usr/local/sbin/kilta-deploy \"$SSH_ORIGINAL_COMMAND\"" ${deploy_public_key}'
+
+write_files:
+  - path: /etc/sudoers.d/kilta-deploy
+    permissions: "0440"
+    content: |
+      deploy ALL=(root) NOPASSWD: /usr/local/sbin/kilta-deploy
+  - path: /usr/local/sbin/kilta-deploy
+    permissions: "0755"
+    content: |
+      ${indent(6, kilta_deploy)}
+  - path: /usr/local/sbin/kilta-prepare-disk
+    permissions: "0755"
+    content: |
+      ${indent(6, kilta_prepare_disk)}
+  - path: /etc/systemd/system/kilta.service
+    content: |
+      ${indent(6, kilta_service)}
+  # Deferred until the caddy package is installed, so its own Caddyfile does
+  # not replace this one.
+  - path: /etc/caddy/Caddyfile
+    defer: true
+    content: |
+      ${join(", ", hostnames)} {
+      	reverse_proxy 127.0.0.1:8080
+      }
+
+runcmd:
+  - [/usr/local/sbin/kilta-prepare-disk]
+  - [install, -d, -m, "0700", /etc/kilta]
+  - [systemctl, daemon-reload]
+  # Starts nothing until the first deploy has loaded an image and written
+  # the environment (see the conditions in kilta.service).
+  - [systemctl, enable, kilta.service]
+  - [systemctl, reload-or-restart, caddy]
