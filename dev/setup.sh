@@ -9,6 +9,9 @@
 #   hallitus / hallitus   the board role: sees every member
 #   testi / testi         linked to member 1, Testaaja Testi: sees their own page
 #   uusi / uusi           not linked to anyone: sees the page with their ID
+#   kcadmin / kcadmin     a realm administrator: sees the Access page only
+#
+# Invitations sent from the Access page land in Mailpit, http://localhost:8025.
 #
 # Run it from anywhere. It refuses to touch existing local data unless given
 # --reset, which deletes it first.
@@ -46,6 +49,7 @@ go build -o kilta ./cmd/kilta
 
 for lab in jyvaskyla demo; do
 	KILTA_OIDC_CLIENT_SECRET=kilta-local-secret ./kilta lab signin -api-clients kilta-cli "$lab" "$issuer" kilta >/dev/null
+	KILTA_DIRECTORY_CLIENT_SECRET=kilta-admin-local-secret ./kilta lab directory "$lab" kilta-admin >/dev/null
 done
 # testi's Keycloak user id, fixed in dev/keycloak/jyvaskyla-realm.json.
 ./kilta link jyvaskyla 1 00000000-0000-0000-0000-000000000001

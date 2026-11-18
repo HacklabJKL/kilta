@@ -1,0 +1,551 @@
+package views
+
+import (
+	"slices"
+	"strconv"
+
+	"github.com/HacklabJKL/kilta/internal/i18n"
+	"github.com/HacklabJKL/kilta/internal/timestamp"
+)
+
+// Flash is the outcome of the last form, shown once.
+type Flash struct {
+	OK   bool
+	Text string
+}
+
+// Account is an account at the provider, as a row on the directory pages.
+type Account struct {
+	ID         string
+	Username   string
+	Name       string
+	Email      string
+	Unverified bool
+	Disabled   bool
+	// The member it is linked to; zero if none, or if the viewer is not the
+	// board and so may not know.
+	MemberID   int64
+	MemberName string
+	// Paths of the managed groups the account is in.
+	Groups []string
+	// Whether an invitation may be sent to it from here.
+	MayResend bool
+}
+
+// GroupView is one managed group on the Access page.
+type GroupView struct {
+	Path     string
+	Label    string
+	Exists   bool
+	Members  []Account
+	MayEdit  bool
+	BoardTier bool
+}
+
+// ChangeLine is one row of the directory change log.
+type ChangeLine struct {
+	At       timestamp.Time
+	Actor    string
+	Action   string
+	Target   string
+	Group    string // for a group change
+	MemberID int64  // for a link or unlink
+}
+
+// GroupChoice is a group someone may manage, for buttons and checkboxes.
+type GroupChoice struct {
+	Path  string
+	Label string
+}
+
+// InviteForm is the invitation form, empty on the Access page and filled in
+// from the member on a member's page.
+type InviteForm struct {
+	Return    string
+	MemberID  int64
+	Email     string
+	FirstName string
+	LastName  string
+	Username  string
+	Groups    []GroupChoice
+	Checked   []string
+}
+
+// AccessView is everything on the Access page.
+type AccessView struct {
+	Flash      *Flash
+	Configured bool
+	Error      string
+	Admin      bool // a directory administrator, who may change every group
+	ShowMember bool // the board sees which member each account is
+	Query      string
+	Searched   bool
+	Results    []Account
+	Groups     []GroupView
+	Manageable []GroupChoice
+	Return     string
+	Invite     *InviteForm // nil if the viewer may manage no group
+	Changes    []ChangeLine
+}
+
+// LinkedAccount is an account linked to the member whose page this is.
+type LinkedAccount struct {
+	IdentityID int64
+	Subject    string
+	// Set when the identity is from another issuer than the lab's own.
+	OtherIssuer string
+	// False when the provider no longer has the account. Only known when
+	// administration is set up; otherwise the claims kept at linking show.
+	Found   bool
+	Pending bool // invitation not accepted yet
+	Account Account
+	// Every managed group, with whether the account is in it and whether
+	// the viewer may change that.
+	Groups []GroupState
+}
+
+// GroupState is one managed group for one account.
+type GroupState struct {
+	Path    string
+	Label   string
+	In      bool
+	MayEdit bool
+}
+
+// SSOView is the single sign-on section on a member's page.
+type SSOView struct {
+	MemberID   int64
+	Flash      *Flash
+	Configured bool
+	Error      string
+	Accounts   []LinkedAccount
+	Candidates []Account
+	Query      string
+	Searched   bool
+	Results    []Account
+	Invite     *InviteForm
+}
+
+var directoryStyle = templ.NewOnceHandle()
+
+templ directoryCSS() {
+	@directoryStyle.Once() {
+		<style>
+			@scope (.directory) {
+				.row { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: end; margin: 0.75rem 0; }
+				.row label { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.8rem; color: var(--soft); }
+				.row label.check { flex-direction: row; align-items: center; gap: 0.35rem; font-size: 0.95rem; color: var(--ink); }
+				input[type=text], input[type=email], input[type=search] {
+					font: inherit; padding: 0.35rem 0.5rem; border: 1px solid var(--rule); border-radius: 4px;
+					background: var(--card); color: var(--ink); max-width: 100%;
+				}
+				button { font: inherit; cursor: pointer; }
+				.primary { font-weight: 600; padding: 0.45rem 1rem; border: 0; border-radius: 5px; background: var(--accent); color: var(--card); }
+				.small {
+					font-size: 0.85rem; padding: 0.2rem 0.6rem; border: 1px solid var(--rule); border-radius: 4px;
+					background: var(--card); color: var(--ink);
+				}
+				.small.danger { color: var(--debt); }
+				form.inline { display: inline; margin: 0; }
+				.actions { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+				.flash { padding: 0.75rem 1rem; border-radius: 5px; background: var(--card); border: 1px solid var(--rule); margin-bottom: 0.75rem; }
+				.flash.bad { border-left: 4px solid var(--debt); }
+				.flash.good { border-left: 4px solid var(--accent); }
+				.panel { background: var(--card); border: 1px solid var(--rule); border-radius: 5px; padding: 0.9rem 1.1rem; margin-bottom: 1rem; }
+				.panel h3 { margin: 0 0 0.25rem; font-size: 1rem; }
+				.pill {
+					display: inline-block; font-size: 0.75rem; padding: 0.05rem 0.5rem; border-radius: 999px;
+					border: 1px solid var(--rule); color: var(--soft); margin-left: 0.35rem;
+				}
+				.pill.warn { border-color: var(--debt); color: var(--debt); }
+				.groups { list-style: none; padding: 0; margin: 0.5rem 0; display: grid; gap: 0.35rem; }
+				.groups li { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+				.groups .state { min-width: 8rem; }
+				code { font-family: var(--mono); font-size: 0.85rem; word-break: break-all; }
+			}
+		</style>
+	}
+}
+
+templ flash(f *Flash) {
+	if f != nil {
+		<div class={ "flash", templ.KV("good", f.OK), templ.KV("bad", !f.OK) } role="status">{ f.Text }</div>
+	}
+}
+
+templ groupButton(add bool, userID, path, label, back string) {
+	<form class="inline" method="post" action="/access/group">
+		<input type="hidden" name="user" value={ userID }/>
+		<input type="hidden" name="group" value={ path }/>
+		<input type="hidden" name="return" value={ back }/>
+		if add {
+			<button class="small" type="submit" name="op" value="add">{ i18n.T(ctx).AddToGroup(label) }</button>
+		} else {
+			<button class="small danger" type="submit" name="op" value="remove">{ i18n.T(ctx).RemoveFromGroup(label) }</button>
+		}
+	</form>
+}
+
+templ resendButton(userID, back string, pending bool) {
+	<form class="inline" method="post" action="/access/resend">
+		<input type="hidden" name="user" value={ userID }/>
+		<input type="hidden" name="return" value={ back }/>
+		<button class="small" type="submit">
+			if pending {
+				{ i18n.T(ctx).ResendInvite }
+			} else {
+				{ i18n.T(ctx).SendPasswordReset }
+			}
+		</button>
+	</form>
+}
+
+templ accountCells(a Account) {
+	<td>
+		{ a.Username }
+		if a.Unverified {
+			<span class="pill warn">{ i18n.T(ctx).EmailNotVerified }</span>
+		}
+		if a.Disabled {
+			<span class="pill warn">{ i18n.T(ctx).AccountDisabled }</span>
+		}
+	</td>
+	<td>{ a.Name }</td>
+	<td>{ a.Email }</td>
+}
+
+templ memberCell(a Account) {
+	<td>
+		if a.MemberID != 0 {
+			<a href={ templ.URL("/members/" + strconv.FormatInt(a.MemberID, 10)) }>{ a.MemberName }</a>
+		} else {
+			<span class="muted">{ i18n.T(ctx).NotLinked }</span>
+		}
+	</td>
+}
+
+templ accountHead(showMember bool) {
+	<thead>
+		<tr>
+			<th>{ i18n.T(ctx).Username }</th>
+			<th>{ i18n.T(ctx).Name }</th>
+			<th>{ i18n.T(ctx).Email }</th>
+			if showMember {
+				<th>{ i18n.T(ctx).Member }</th>
+			}
+			<th></th>
+		</tr>
+	</thead>
+}
+
+// AccessPage manages accounts and the lab's groups at its provider.
+templ AccessPage(v AccessView) {
+	@Layout(i18n.T(ctx).Access) {
+		@directoryCSS()
+		<div class="directory">
+			<h2>{ i18n.T(ctx).Access }</h2>
+			@flash(v.Flash)
+			if !v.Configured {
+				<div class="flash bad">{ i18n.T(ctx).DirectoryNotSetUp }</div>
+			} else {
+				<p class="muted">
+					{ i18n.T(ctx).AccessIntro }
+					if v.Admin {
+						{ i18n.T(ctx).AccessAsAdmin }
+					} else {
+						{ i18n.T(ctx).AccessAsBoard }
+					}
+				</p>
+				if v.Error != "" {
+					<div class="flash bad">{ i18n.T(ctx).KeycloakFailed(v.Error) }</div>
+				}
+				<form class="row" method="get" action="/access">
+					<label>
+						{ i18n.T(ctx).FindAccount }
+						<input type="search" name="q" maxlength="100" value={ v.Query } placeholder={ i18n.T(ctx).FindAccountHint }/>
+					</label>
+					<button class="small" type="submit">{ i18n.T(ctx).Search }</button>
+				</form>
+				if v.Searched {
+					if len(v.Results) == 0 {
+						<div class="empty">{ i18n.T(ctx).NoAccountsMatch }</div>
+					} else {
+						<div class="scroll">
+							<table>
+								@accountHead(v.ShowMember)
+								<tbody>
+									for _, a := range v.Results {
+										<tr>
+											@accountCells(a)
+											if v.ShowMember {
+												@memberCell(a)
+											}
+											<td>
+												<div class="actions">
+													for _, g := range v.Manageable {
+														@groupButton(!slices.Contains(a.Groups, g.Path), a.ID, g.Path, g.Label, v.Return)
+													}
+													if a.MayResend && a.Unverified {
+														@resendButton(a.ID, v.Return, true)
+													}
+												</div>
+											</td>
+										</tr>
+									}
+								</tbody>
+							</table>
+						</div>
+					}
+				}
+				for _, g := range v.Groups {
+					<h2>
+						{ g.Label }
+						if g.Exists {
+							<span class="muted">({ strconv.Itoa(len(g.Members)) })</span>
+						}
+					</h2>
+					if !g.Exists {
+						<div class="flash bad">{ i18n.T(ctx).NoSuchGroup(g.Path) }</div>
+					} else {
+						if g.BoardTier {
+							<p class="muted">{ i18n.T(ctx).BoardTierNote }</p>
+						}
+						if len(g.Members) == 0 {
+							<div class="empty">{ i18n.T(ctx).NobodyInGroup }</div>
+						} else {
+							<div class="scroll">
+								<table>
+									@accountHead(v.ShowMember)
+									<tbody>
+										for _, a := range g.Members {
+											<tr>
+												@accountCells(a)
+												if v.ShowMember {
+													@memberCell(a)
+												}
+												<td>
+													<div class="actions">
+														if g.MayEdit {
+															@groupButton(false, a.ID, g.Path, g.Label, v.Return)
+														}
+														if a.Unverified {
+															@resendButton(a.ID, v.Return, true)
+														}
+													</div>
+												</td>
+											</tr>
+										}
+									</tbody>
+								</table>
+							</div>
+						}
+					}
+				}
+				if v.Invite != nil {
+					<h2>{ i18n.T(ctx).InviteTitle }</h2>
+					if v.ShowMember {
+						<p class="muted">{ i18n.T(ctx).InviteMemberHint }</p>
+					}
+					@inviteForm(*v.Invite)
+				}
+			}
+			if len(v.Changes) > 0 {
+				<h2>{ i18n.T(ctx).RecentChanges }</h2>
+				<div class="scroll">
+					<table>
+						<thead>
+							<tr>
+								<th>{ i18n.T(ctx).ChangedAt }</th>
+								<th>{ i18n.T(ctx).ChangedBy }</th>
+								<th>{ i18n.T(ctx).Change }</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, c := range v.Changes {
+								<tr>
+									<td class="muted">{ c.At.UTC().Format("2006-01-02 15:04") }</td>
+									<td>{ c.Actor }</td>
+									<td>
+										{ i18n.T(ctx).ChangeText(c.Action, c.Target, c.Group) }
+										if c.MemberID != 0 {
+											if v.ShowMember {
+												<a href={ templ.URL("/members/" + strconv.FormatInt(c.MemberID, 10)) }>#{ strconv.FormatInt(c.MemberID, 10) }</a>
+											} else {
+												#{ strconv.FormatInt(c.MemberID, 10) }
+											}
+										}
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			}
+		</div>
+	}
+}
+
+templ inviteForm(f InviteForm) {
+	<form method="post" action="/access/invite">
+		<input type="hidden" name="return" value={ f.Return }/>
+		if f.MemberID != 0 {
+			<input type="hidden" name="member" value={ strconv.FormatInt(f.MemberID, 10) }/>
+		}
+		<div class="row">
+			<label>{ i18n.T(ctx).Email }<input type="email" name="email" required maxlength="254" value={ f.Email }/></label>
+			<label>{ i18n.T(ctx).FirstNames }<input type="text" name="first" required maxlength="100" value={ f.FirstName }/></label>
+			<label>{ i18n.T(ctx).LastName }<input type="text" name="last" required maxlength="100" value={ f.LastName }/></label>
+			<label>{ i18n.T(ctx).Username }<input type="text" name="username" maxlength="100" placeholder={ i18n.T(ctx).SameAsEmail } value={ f.Username }/></label>
+		</div>
+		if len(f.Groups) > 0 {
+			<div class="row">
+				for _, g := range f.Groups {
+					<label class="check">
+						<input type="checkbox" name="group" value={ g.Path } checked?={ slices.Contains(f.Checked, g.Path) }/>
+						{ g.Label }
+					</label>
+				}
+			</div>
+		}
+		<div class="row"><button class="primary" type="submit">{ i18n.T(ctx).InviteButton }</button></div>
+		<p class="muted">{ i18n.T(ctx).InviteHelp }</p>
+	</form>
+}
+
+// SSOSection is the single sign-on section of a member's page, for the board.
+templ SSOSection(v SSOView) {
+	@directoryCSS()
+	<section class="directory" id="sso">
+		<h2>{ i18n.T(ctx).SingleSignOn }</h2>
+		@flash(v.Flash)
+		if v.Error != "" {
+			<div class="flash bad">{ i18n.T(ctx).KeycloakFailed(v.Error) }</div>
+		}
+		for _, a := range v.Accounts {
+			<div class="panel">
+				if a.Found {
+					<h3>
+						{ a.Account.Username }
+						if a.Pending {
+							<span class="pill warn">{ i18n.T(ctx).InviteNotAccepted }</span>
+						}
+						if a.Account.Disabled {
+							<span class="pill warn">{ i18n.T(ctx).AccountDisabled }</span>
+						}
+					</h3>
+				} else if v.Configured && a.OtherIssuer == "" && v.Error == "" {
+					<h3>{ i18n.T(ctx).MissingAccount }</h3>
+					<p class="muted">{ i18n.T(ctx).MissingAccountBody }</p>
+				} else {
+					<h3>{ a.Account.Username }</h3>
+				}
+				<p class="muted">
+					{ a.Account.Name }
+					if a.Account.Email != "" {
+						· { a.Account.Email }
+					}
+					<br/>
+					<code>{ a.Subject }</code>
+					if a.OtherIssuer != "" {
+						<br/>
+						{ i18n.T(ctx).OtherIssuer(a.OtherIssuer) }
+					}
+				</p>
+				if a.Found {
+					<ul class="groups">
+						for _, g := range a.Groups {
+							<li>
+								<span class="state">
+									{ g.Label }:
+									if g.In {
+										<strong>{ i18n.T(ctx).InGroup }</strong>
+									} else {
+										<span class="muted">{ i18n.T(ctx).NotInGroup }</span>
+									}
+								</span>
+								if g.MayEdit {
+									@groupButton(!g.In, a.Account.ID, g.Path, g.Label, MemberPath(v.MemberID))
+								} else {
+									<span class="muted">{ i18n.T(ctx).AdminsOnly }</span>
+								}
+							</li>
+						}
+					</ul>
+				}
+				<div class="actions">
+					if a.Found && a.Account.Email != "" {
+						@resendButton(a.Account.ID, MemberPath(v.MemberID), a.Pending)
+					}
+					<form class="inline" method="post" action={ templ.SafeURL(MemberPath(v.MemberID) + "/sso/unlink") }>
+						<input type="hidden" name="identity" value={ strconv.FormatInt(a.IdentityID, 10) }/>
+						<button class="small danger" type="submit">{ i18n.T(ctx).Unlink }</button>
+					</form>
+				</div>
+			</div>
+		}
+		if len(v.Accounts) == 0 {
+			<p class="muted">{ i18n.T(ctx).SSONoAccount }</p>
+			if !v.Configured {
+				<p class="muted">{ i18n.T(ctx).SSONotSetUp }</p>
+			}
+			if len(v.Candidates) > 0 {
+				<p>{ i18n.T(ctx).CandidatesIntro }</p>
+				@linkTable(v.MemberID, v.Candidates)
+			}
+			<form class="row" method="post" action={ templ.SafeURL(MemberPath(v.MemberID) + "/sso/link") }>
+				<label>
+					{ i18n.T(ctx).LinkByIDLabel }
+					<input type="text" name="user" required maxlength="64" placeholder="f81d4fae-7dec-11d0-…"/>
+				</label>
+				<button class="small" type="submit">{ i18n.T(ctx).Link }</button>
+			</form>
+			if v.Configured {
+				<form class="row" method="get" action={ templ.SafeURL(MemberPath(v.MemberID) + "#sso") }>
+					<label>
+						{ i18n.T(ctx).SearchToLink }
+						<input type="search" name="sso_q" maxlength="100" value={ v.Query } placeholder={ i18n.T(ctx).FindAccountHint }/>
+					</label>
+					<button class="small" type="submit">{ i18n.T(ctx).Search }</button>
+				</form>
+				if v.Searched {
+					if len(v.Results) == 0 {
+						<div class="empty">{ i18n.T(ctx).NoAccountsMatch }</div>
+					} else {
+						@linkTable(v.MemberID, v.Results)
+					}
+				}
+				if v.Invite != nil && len(v.Candidates) == 0 {
+					<h3>{ i18n.T(ctx).InviteTitle }</h3>
+					@inviteForm(*v.Invite)
+				}
+			}
+		}
+	</section>
+}
+
+templ linkTable(memberID int64, accounts []Account) {
+	<div class="scroll">
+		<table>
+			@accountHead(true)
+			<tbody>
+				for _, a := range accounts {
+					<tr>
+						@accountCells(a)
+						@memberCell(a)
+						<td>
+							if a.MemberID == 0 {
+								<form class="inline" method="post" action={ templ.SafeURL(MemberPath(memberID) + "/sso/link") }>
+									<input type="hidden" name="user" value={ a.ID }/>
+									<button class="small" type="submit">{ i18n.T(ctx).LinkToMember }</button>
+								</form>
+							}
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+}
+
+// MemberPath is the address of a member's page.
+func MemberPath(id int64) string { return "/members/" + strconv.FormatInt(id, 10) }

@@ -10,7 +10,7 @@ import (
 )
 
 // post sends a form the way a browser does from one of the lab's own pages.
-func post(h http.Handler, host, path string, form url.Values, headers ...string) *httptest.ResponseRecorder {
+func postForm(h http.Handler, host, path string, form url.Values, headers ...string) *httptest.ResponseRecorder {
 	h2 := append([]string{"Content-Type", "application/x-www-form-urlencoded", "Sec-Fetch-Site", "same-origin"}, headers...)
 	return send(h, "POST", host, path, form.Encode(), h2...)
 }
@@ -28,7 +28,7 @@ func TestTheBoardManagesAMemberWithForms(t *testing.T) {
 		t.Errorf("new member page: %d", rec.Code)
 	}
 
-	rec := post(h, jkl, "/members", url.Values{"lastName": {"Lomake"}, "firstNames": {"Uusi"}, "joinedOn": {"2026-03-10"}, "fee": {"15,00"}})
+	rec := postForm(h, jkl, "/members", url.Values{"lastName": {"Lomake"}, "firstNames": {"Uusi"}, "joinedOn": {"2026-03-10"}, "fee": {"15,00"}})
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/members/2" {
 		t.Fatalf("create: %d %s", rec.Code, rec.Header().Get("Location"))
 	}
@@ -36,7 +36,7 @@ func TestTheBoardManagesAMemberWithForms(t *testing.T) {
 		t.Errorf("created %+v", m)
 	}
 
-	rec = post(h, jkl, "/members/1/payment", url.Values{"amount": {"40"}, "date": {"2026-03-05"}, "description": {"Käteinen"}})
+	rec = postForm(h, jkl, "/members/1/payment", url.Values{"amount": {"40"}, "date": {"2026-03-05"}, "description": {"Käteinen"}})
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/members/1" {
 		t.Fatalf("payment: %d %s", rec.Code, rec.Body)
 	}
@@ -44,25 +44,25 @@ func TestTheBoardManagesAMemberWithForms(t *testing.T) {
 		t.Errorf("balance after the payment: %d", m.BalanceCents)
 	}
 
-	post(h, jkl, "/members/1/details", url.Values{"version": {"1"}, "firstNames": {"Testi"}, "lastName": {"Jyväskyläläinen"}, "nick": {"testi"}})
+	postForm(h, jkl, "/members/1/details", url.Values{"version": {"1"}, "firstNames": {"Testi"}, "lastName": {"Jyväskyläläinen"}, "nick": {"testi"}})
 	// The same form sent again, still saying version 1: someone else's change is not overwritten.
-	rec = post(h, jkl, "/members/1/details", url.Values{"version": {"1"}, "firstNames": {"Testi"}, "lastName": {"Jyväskyläläinen"}, "nick": {"vanha"}})
+	rec = postForm(h, jkl, "/members/1/details", url.Values{"version": {"1"}, "firstNames": {"Testi"}, "lastName": {"Jyväskyläläinen"}, "nick": {"vanha"}})
 	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "Joku muu muutti") {
 		t.Errorf("stale form: %d", rec.Code)
 	}
-	if rec := post(h, jkl, "/members/1/adjustment", url.Values{"amount": {"abc"}, "description": {"x"}}); rec.Code != http.StatusUnprocessableEntity {
+	if rec := postForm(h, jkl, "/members/1/adjustment", url.Values{"amount": {"abc"}, "description": {"x"}}); rec.Code != http.StatusUnprocessableEntity {
 		t.Errorf("a bad amount: %d", rec.Code)
 	}
 
-	rec = post(h, jkl, "/members/1/status", url.Values{"version": {"2"}, "status": {"paused"}, "on": {"2026-03-31"}})
+	rec = postForm(h, jkl, "/members/1/status", url.Values{"version": {"2"}, "status": {"paused"}, "on": {"2026-03-31"}})
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("status: %d %s", rec.Code, rec.Body)
 	}
-	rec = post(h, jkl, "/members/1/fee", url.Values{"version": {"3"}, "amount": {"25"}, "from": {"2026-03-01"}})
+	rec = postForm(h, jkl, "/members/1/fee", url.Values{"version": {"3"}, "amount": {"25"}, "from": {"2026-03-01"}})
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("fee: %d %s", rec.Code, rec.Body)
 	}
-	rec = post(h, jkl, "/members/1/reverse", url.Values{"entry": {"3"}, "description": {"Väärä jäsen"}})
+	rec = postForm(h, jkl, "/members/1/reverse", url.Values{"entry": {"3"}, "description": {"Väärä jäsen"}})
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("reverse: %d %s", rec.Code, rec.Body)
 	}
@@ -76,7 +76,7 @@ func TestTheBoardManagesAMemberWithForms(t *testing.T) {
 	}
 
 	// Another site's form is refused before it gets anywhere.
-	rec = post(h, jkl, "/members/1/payment", url.Values{"amount": {"40"}}, "Sec-Fetch-Site", "cross-site")
+	rec = postForm(h, jkl, "/members/1/payment", url.Values{"amount": {"40"}}, "Sec-Fetch-Site", "cross-site")
 	if rec.Code != http.StatusForbidden {
 		t.Errorf("a cross-site form: %d", rec.Code)
 	}

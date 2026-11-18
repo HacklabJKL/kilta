@@ -26,6 +26,8 @@ type MemberView struct {
 	Invoices []InvoiceLine
 	// The board's forms; nil for anyone else.
 	Board *BoardView
+	// The single sign-on section, for the board; nil for anyone else.
+	SSO templ.Component
 	Door     DoorAccessView
 }
 
@@ -159,6 +161,9 @@ templ MemberPage(m MemberView) {
 		}
 		if m.Board != nil {
 			@boardTools(*m.Board)
+		}
+		if m.SSO != nil {
+			@m.SSO
 		}
 		@DoorAccess(m.Door)
 	}

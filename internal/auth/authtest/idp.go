@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -32,7 +33,9 @@ type IdP struct {
 	// Who signs in next.
 	Subject string
 	Name    string
-	Roles   []string // realm roles, carried in the access token as Keycloak does
+	// Roles, carried in the access token as Keycloak does: realm roles as
+	// they are, a client role written client:role.
+	Roles []string
 
 	key    *rsa.PrivateKey
 	mu     sync.Mutex
@@ -46,7 +49,16 @@ type grant struct {
 }
 
 // New starts a provider; it stops when the test ends.
-func New(t *testing.T) *IdP {
+func New(t *testing.T) *IdP { return start(t, "", nil) }
+
+// NewRealm starts a provider laid out as Keycloak lays out a realm, with the
+// issuer at <server>/realms/<realm>, and serves other on the same server for
+// every other path: a fake of Keycloak's Admin API, for example.
+func NewRealm(t *testing.T, realm string, other http.Handler) *IdP {
+	return start(t, "/realms/"+realm, other)
+}
+
+func start(t *testing.T, prefix string, other http.Handler) *IdP {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -55,13 +67,16 @@ func New(t *testing.T) *IdP {
 	p := &IdP{ClientID: "kilta", ClientSecret: "s3cret", Subject: "user-1", Name: "Testi Jäsen",
 		key: key, grants: map[string]grant{}}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /.well-known/openid-configuration", p.discovery)
-	mux.HandleFunc("GET /keys", p.keys)
-	mux.HandleFunc("GET /auth", p.authorize)
-	mux.HandleFunc("POST /token", p.token)
-	mux.HandleFunc("GET /logout", p.logout)
+	mux.HandleFunc("GET "+prefix+"/.well-known/openid-configuration", p.discovery)
+	mux.HandleFunc("GET "+prefix+"/keys", p.keys)
+	mux.HandleFunc("GET "+prefix+"/auth", p.authorize)
+	mux.HandleFunc("POST "+prefix+"/token", p.token)
+	mux.HandleFunc("GET "+prefix+"/logout", p.logout)
+	if other != nil {
+		mux.Handle("/", other)
+	}
 	p.Server = httptest.NewServer(mux)
-	p.Issuer = p.Server.URL
+	p.Issuer = p.Server.URL + prefix
 	t.Cleanup(p.Server.Close)
 	return p
 }
@@ -142,13 +157,31 @@ func (p *IdP) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 // AccessToken is an access token as Keycloak issues one: typ Bearer, issued
-// to client azp, with realm roles.
+// to client azp, with realm roles in realm_access and client roles
+// (client:role) in resource_access.
 func (p *IdP) AccessToken(subject, azp string, roles []string) string {
-	return p.Sign(map[string]any{
+	realm, clients := []string{}, map[string]any{}
+	for _, r := range roles {
+		if client, role, ok := strings.Cut(r, ":"); ok {
+			held, _ := clients[client].(map[string]any)
+			if held == nil {
+				held = map[string]any{"roles": []string{}}
+				clients[client] = held
+			}
+			held["roles"] = append(held["roles"].([]string), role)
+			continue
+		}
+		realm = append(realm, r)
+	}
+	claims := map[string]any{
 		"iss": p.Issuer, "sub": subject, "azp": azp, "typ": "Bearer", "aud": "account",
 		"exp": time.Now().Add(5 * time.Minute).Unix(), "iat": time.Now().Unix(),
-		"name": p.Name, "realm_access": map[string]any{"roles": roles},
-	})
+		"name": p.Name, "realm_access": map[string]any{"roles": realm},
+	}
+	if len(clients) > 0 {
+		claims["resource_access"] = clients
+	}
+	return p.Sign(claims)
 }
 
 // Sign makes a token signed with the provider's key.
