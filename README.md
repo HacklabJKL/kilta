@@ -153,7 +153,7 @@ Group paths are comma-separated, since a group's name may contain spaces; a
 group in both lists counts as a board group. The command checks that the
 client can sign in and reach the Admin API, and warns about groups the realm
 does not have. Without it, the pages say administration is not set up, and
-everything else works as before. On Dina, `deploy/start.sh` runs it from
+everything else works as before. When deployed, `deploy/start.sh` runs it from
 `KILTA_DIRECTORY_CLIENT_ID`, `KILTA_DIRECTORY_CLIENT_SECRET`,
 `KILTA_DIRECTORY_MEMBER_GROUPS`, `KILTA_DIRECTORY_BOARD_GROUPS`,
 `KILTA_DIRECTORY_ADMIN_ROLES` and `KILTA_DIRECTORY_INVITE_LIFESPAN`.
@@ -203,7 +203,7 @@ carrying one of the lab's door roles (`door` by default), which reaches that
 endpoint and nothing else:
 
 ```sh
-kilta lab door-roles jyvaskyla "door"   # KILTA_DOOR_ROLES on Dina
+kilta lab door-roles jyvaskyla "door"   # KILTA_DOOR_ROLES when deployed
 ```
 
 [docs/door-access.md](docs/door-access.md) has the rules, the API and a
@@ -245,6 +245,23 @@ zone), never the server's.
 | `internal/api` | Huma operations |
 | `internal/web` | Page handlers, templ views and static files |
 | `internal/server` | Puts it all together |
+| `deploy/start.sh` | The container's entry point: restores the databases, applies lab settings from the environment, runs Kilta under Litestream |
+| `deploy/upcloud` | The production server and storage, in OpenTofu |
+
+## Running it
+
+The image built from the `Dockerfile` keeps its databases in `/data`. It runs
+Kilta under Litestream, which restores any missing database from
+S3-compatible object storage at boot and streams every change back.
+`deploy/start.sh` describes this and the environment it reads. Run exactly
+one copy: two would overwrite each other's history in the bucket.
+
+Production runs on a small UpCloud server, described in OpenTofu under
+`deploy/upcloud`. Every push to `main` that passes CI is deployed by
+`.github/workflows/deploy.yml`, and changes to `deploy/upcloud` are applied
+by `.github/workflows/infra.yml`. [deploy/upcloud/README.md](deploy/upcloud/README.md)
+covers the first-time setup, where the configuration lives, and day-to-day
+work such as rolling back.
 
 ## Development
 

@@ -1,10 +1,13 @@
 # Kilta on UpCloud
 
-Kilta runs on one small UpCloud server in Helsinki: Docker runs the image
-built from the repository's Dockerfile, and Caddy in front of it gets the TLS
-certificates. The SQLite databases live on a separate data disk, and
-Litestream streams every change to a bucket in UpCloud Managed Object
-Storage, as `deploy/start.sh` describes.
+Kilta runs on one small UpCloud server: Docker runs the image built from the
+repository's Dockerfile, and Caddy in front of it gets the TLS certificates.
+The SQLite databases live on a separate data disk, and Litestream streams
+every change to a bucket in UpCloud Managed Object Storage, as
+`deploy/start.sh` describes.
+
+The server and its disk are in Stavanger (`no-svg1`); the object storage is
+in the `europe-1` region, which is based in Helsinki. Both are in the EEA.
 
 OpenTofu describes all of it in this directory. Two workflows drive it:
 
@@ -26,6 +29,21 @@ OpenTofu describes all of it in this directory. Two workflows drive it:
 
 Changing `server/cloud-init.yaml`, a file it installs, or `admin_ssh_keys`
 replaces the server. The plan says `must be replaced` when that happens.
+
+## UpCloud's free trial
+
+The account this was first set up on is on UpCloud's trial, which shaped two
+choices:
+
+- **Zone.** The trial creates nothing in either Helsinki zone, so
+  `kilta.auto.tfvars` sets `no-svg1`. Changing the zone later means a new
+  data disk, and `prevent_destroy` stops OpenTofu from simply replacing the
+  old one. To move, remove the disk from the state (`tofu state rm
+  upcloud_storage.data`), apply, let the new server restore from the bucket,
+  and then delete the old disk by hand.
+- **Firewall.** The trial refuses servers without UpCloud's firewall, so
+  `server.tf` turns it on. There are no `upcloud_firewall_rules`, so it
+  filters nothing itself.
 
 ## First-time setup
 
@@ -61,6 +79,9 @@ export TF_VAR_object_storage_service_uuid=... # the service UUID from step 1
 export TF_VAR_state_passphrase=...            # make one: openssl rand -base64 32
 ```
 
+Also keep the passphrase in a password manager: the state cannot be read
+without it.
+
 The UpCloud provider uses the token that `upctl account login` stored in your
 keyring. Alternatively, export `UPCLOUD_TOKEN`.
 
@@ -78,7 +99,9 @@ tofu plan
 tofu apply
 ```
 
-Point each hostname's DNS A record at `tofu output -raw server_ipv4`. Caddy
+Point each hostname's DNS A record at `tofu output -raw server_ipv4`. Keep
+the TTL short, around 300 seconds, since a replaced server gets a new
+address. The server has no IPv6 address, so there is no AAAA record. Caddy
 keeps retrying until DNS resolves, then gets its certificates.
 
 ### 5. Move the data from Dina
@@ -125,7 +148,7 @@ gh variable set --env kilta-prod AWS_REGION --body "$(tofu output -raw aws_regio
 gh variable set --env kilta-prod LITESTREAM_ACCESS_KEY_ID --body "$(tofu output -raw aws_access_key_id)"
 tofu output -raw aws_secret_access_key | gh secret set --env kilta-prod LITESTREAM_SECRET_ACCESS_KEY
 
-# Deploy workflow: Kilta itself, with the same values as on Dina
+# Deploy workflow: Kilta itself. If moving from another host, reuse its values
 openssl rand -base64 48 | gh secret set --env kilta-prod KILTA_SESSION_SECRET  # a new secret signs everyone out once
 gh secret set --env kilta-prod KILTA_OIDC_CLIENT_SECRET
 gh variable set --env kilta-prod KILTA_LAB_SLUG --body ...
@@ -145,18 +168,31 @@ to send an empty value.
 
 For `UPCLOUD_TOKEN`, make a token for CI rather than reusing your own login.
 GitHub's runners have no fixed addresses, so the token has to accept every
-IP:
+IP. The UpCloud web console can make one. So can `upctl`, if your own login
+token was created with permission to create tokens:
 
 ```bash
 upctl account token create --name kilta-ci --expires-in 8760h --allow-ip-range 0.0.0.0/0 --allow-ip-range ::/0
 ```
 
-It expires after a year, so put renewing it in the calendar.
+Either way, give it a long expiry and put renewing it in the calendar.
 
 ### 7. Sign-in
 
-Add `https://<hostname>/…` redirect URIs for the new hostnames to the `kilta`
-client in Keycloak, if the hostnames differ from Dina's.
+Register the new hostnames' redirect URIs on the `kilta` client in Keycloak.
+`kilta lab signin` prints the URIs a hostname needs.
+
+If you copied the data over from Dina in step 5, the lab already exists, and
+`KILTA_LAB_HOSTS` only applies when a lab is first created. Kilta has no
+command for adding a hostname to an existing lab yet. Until it has one, an
+admin can add it on the server once Kilta is running:
+
+```bash
+sudo docker exec kilta sqlite3 /data/kilta.db \
+  "INSERT INTO lab_host (host, lab_id) SELECT 'kilta.example.org', id FROM lab WHERE slug = 'jyvaskyla'"
+```
+
+Kilta looks the host up on each request, so no restart is needed.
 
 ### 8. First deploy
 

@@ -1,7 +1,8 @@
-# Kilta for platforms like Dina that give an app an ephemeral filesystem and
-# no volumes. The SQLite databases would not survive a redeploy or a restart
-# on their own, so Litestream restores them from S3-compatible object storage
-# on boot and streams every change back while the server runs.
+# Kilta with Litestream, which restores any missing SQLite database from
+# S3-compatible object storage on boot and streams every change back while
+# the server runs. That makes it safe on hosts whose filesystem does not
+# survive a redeploy, and gives a continuous off-site copy on hosts where it
+# does (deploy/upcloud mounts a disk at /data).
 #
 # There must be exactly one writer: keep the replica count at 1. Two copies
 # would each restore the same databases and then overwrite each other's
