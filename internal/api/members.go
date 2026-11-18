@@ -76,6 +76,9 @@ type MemberDetail struct {
 	Charges   []RecurringCharge `json:"recurringCharges"`
 	Invoices  []Invoice         `json:"invoices"`
 	Statement []StatementLine   `json:"statement" doc:"The member's account, oldest first."`
+	// Door access
+	Credentials  []Credential      `json:"credentials"`
+	Capabilities []CapabilityGrant `json:"capabilities"`
 }
 
 // Register adds the operations to api.
@@ -97,6 +100,8 @@ func Register(api huma.API) {
 		Description: "A member and their whole ledger. The board may read anyone; a member may read themselves.",
 		Tags:        []string{"Members"},
 	}, getMember)
+
+	registerAccess(api)
 }
 
 type listMembersOutput struct {
@@ -207,6 +212,9 @@ func getMember(ctx context.Context, in *getMemberInput) (*getMemberOutput, error
 		}
 	}
 	d.MonthlyFeeCents = int64(membership.MonthlyFee(labdb.Recurring(recurring), l.Today()))
+	if d.Credentials, d.Capabilities, err = memberAccess(ctx, l.Q, in.ID); err != nil {
+		return nil, err
+	}
 	return &getMemberOutput{ETag: `"` + strconv.FormatInt(m.Version, 10) + `"`, Body: d}, nil
 }
 

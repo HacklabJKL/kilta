@@ -37,6 +37,9 @@ type Viewer struct {
 	MemberID int64
 	// Sees every member and may change things.
 	Board bool
+	// Has one of the lab's door roles: may ask whether a credential opens
+	// the door (POST /api/access/check), and nothing more because of it.
+	Door bool
 }
 
 // Linked reports whether the sign-in is linked to a member.
@@ -78,6 +81,7 @@ type Config struct {
 	Scopes       []string
 	BoardRoles   []string
 	APIClients   []string
+	DoorRoles    []string
 }
 
 // ConfigOf reads a lab's sign-in settings. ok is false when the lab has none
@@ -90,6 +94,7 @@ func ConfigOf(l controldb.Lab) (c Config, ok bool) {
 		Scopes:       strings.Fields(l.OidcScopes),
 		BoardRoles:   strings.Fields(l.BoardRoles),
 		APIClients:   strings.Fields(l.ApiClients),
+		DoorRoles:    strings.Fields(l.DoorRoles),
 	}
 	return c, c.Issuer != "" && c.ClientID != "" && c.ClientSecret != ""
 }
@@ -98,6 +103,16 @@ func ConfigOf(l controldb.Lab) (c Config, ok bool) {
 func (c Config) IsBoard(roles []string) bool {
 	for _, r := range roles {
 		if slices.Contains(c.BoardRoles, r) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsDoor reports whether any of roles is one of the lab's door roles.
+func (c Config) IsDoor(roles []string) bool {
+	for _, r := range roles {
+		if slices.Contains(c.DoorRoles, r) {
 			return true
 		}
 	}
