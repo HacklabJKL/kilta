@@ -145,7 +145,7 @@ func TestAMemberFileIsRecognisedByItsContent(t *testing.T) {
 		{"# Just a README\n\nSome text.\n", importer.NotRecognised},
 		{"\xff\xfe\x00\x81", importer.NotText},
 		{"", importer.Empty},
-		{strings.Repeat("x", registry.MaxBytes+1), importer.TooLarge},
+		{strings.Repeat("x", importer.MaxBytes()+1), importer.TooLarge},
 		// The header keys alone are not enough without the ledger's line.
 		{"id 7\ndate 2025-01-01\n", importer.NotRecognised},
 	} {

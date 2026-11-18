@@ -134,7 +134,8 @@ zone), never the server's.
 | `internal/auth` | Who is signed in (sign-in itself is not built yet) |
 | `internal/i18n` | Translations and number and date formats |
 | `internal/api` | Huma operations |
-| `internal/importer` | The Import page's kinds of file, detected from content; `registry` reads the old member files |
+| `internal/importer` | The Import page's kinds of file, detected from content; `registry` reads the old member files, `holvi` and `epassi` the payment exports |
+| `internal/finance` | Bank transactions, crediting members from bank and Epassi data, balances and reports |
 | `internal/web` | Page handlers, templ views and static files |
 | `internal/server` | Puts it all together |
 
@@ -166,11 +167,52 @@ file (same number of entries, same balance to the cent), or rolled back.
 - **Dropping a file again is safe**: an imported file shows as already
   imported, and a changed version is refused. Import only creates.
 
-Registry payments carry no bank identifier, so start importing bank
-transactions after the registry files were last updated.
+Registry payments carry no bank identifier, so bank data credits members
+only from a day after the registry's last payment (see below), and once that
+day is set the registry import refuses a file with payments on or after it.
 
 `kilta import [-dry] [-status active] SLUG FILE|DIR...` prints the same
 review and imports what can be, for big batches from a shell.
+
+### Bank data and finance
+
+The same page takes **Holvi's accounting journal** (Reports → Accounting
+journal, .xlsx) and **Epassi's export** for service providers (.xlsx, from
+the Finnish or the Swedish portal). `internal/importer/xlsx` reads both
+ways of storing text (Holvi inlines every string and has no shared strings
+table; Epassi writes plain `str` cells) and tells float noise
+(`-601.9299999999999`) from real fractions of a cent (Epassi's commission).
+
+- **Every bank transaction is stored** (`bank_transaction`), money in and
+  out, with Holvi's category as the journal has it. The journal has no
+  transaction id, so a row is recognised by its content and its place among
+  identical rows that day; importing an overlapping period adds nothing
+  twice, and rows stored for the period but missing from the file are
+  listed. Every re-import takes Holvi's current categories.
+- **The first journal pins the lab's Business ID**; a journal for another is
+  refused.
+- **Money in credits members** through `labdb.RecordPayment`, as
+  `source = 'holvi'` with the row's id: a member's reference (or an old one)
+  credits the member, an invoice's settles it, anything else goes to
+  suspense. A payout from Epassi settles what Epassi owed instead.
+- **Epassi credits the member the gross.** The commission is the lab's cost
+  (an account with the role `provider_fees`), and what Epassi pays out waits
+  on `provider_receivable` until the journal shows the payout.
+- **A day from which bank data credits members** is chosen on the first
+  import, after the last payment the registry import wrote, and never moved.
+  Earlier rows are stored for the finance view only. With the registry
+  import refusing payments from that day on, no payment is credited twice,
+  whichever order files arrive in.
+
+**Finance** (`/finance`, board only) shows income and spending by Holvi's
+categories per calendar year, the account's balance, and the transactions,
+linked to the member each one credited. Balances are never summed from zero:
+record a known balance from the bank and every other is derived from it; a
+second recorded balance is checked against the first. **Unmatched payments**
+(`/finance/suspense`) lists what is in suspense, suggests a member when the
+payer's name matches exactly one, and lets the board match a payment to a
+member or an invoice (logged in `member_change`) or mark it as not a
+member's payment.
 
 ## Development
 

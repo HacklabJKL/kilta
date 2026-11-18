@@ -1,0 +1,435 @@
+package views
+
+import (
+	"context"
+	"strconv"
+
+	"github.com/HacklabJKL/kilta/internal/date"
+	"github.com/HacklabJKL/kilta/internal/finance"
+	"github.com/HacklabJKL/kilta/internal/i18n"
+	"github.com/HacklabJKL/kilta/internal/money"
+)
+
+// The finance pages, board only: a year's income and spending by Holvi's
+// categories with the account's balances, the transactions, and payments
+// nobody has matched.
+
+// FinanceReport is everything on the report page.
+type FinanceReport struct {
+	Years      []int
+	Report     finance.YearReport
+	Recorded   []finance.RecordedBalance
+	Setting    finance.Setting
+	Problem    string
+	DefaultDay date.Date // offered in the record form
+}
+
+// FinanceTransactions is everything on the transactions page.
+type FinanceTransactions struct {
+	Years      []int
+	Year       int // 0: all
+	Category   int64
+	Categories []FinanceCategory
+	Rows       []finance.Transaction
+}
+
+// FinanceCategory is a category to filter by.
+type FinanceCategory struct {
+	ID   int64
+	Name string
+}
+
+// SuspenseMember is a member the board can match a payment to.
+type SuspenseMember struct {
+	ID   int64
+	Name string
+}
+
+// FinanceSuspense is everything on the unmatched payments page.
+type FinanceSuspense struct {
+	Items   []finance.SuspenseItem
+	Members []SuspenseMember
+	Problem string
+}
+
+var financeStyle = templ.NewOnceHandle()
+
+templ financeStyles() {
+	@financeStyle.Once() {
+		<style>
+			@scope (.finance) {
+				.tabs { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; margin: 0 0 1.25rem; font-size: 0.95rem; }
+				.tabs strong { color: var(--ink); }
+				.split { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 1.5rem; }
+				.split h2 { margin-top: 0; }
+				table { min-width: 0; }
+				tfoot td { font-weight: 700; border-top: 2px solid var(--rule); }
+				.row { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: end; margin: 0.75rem 0; }
+				.row label { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.8rem; color: var(--soft); }
+				select, input[type=text], input[type=date], input[type=number] {
+					font: inherit; padding: 0.35rem 0.5rem; border: 1px solid var(--rule); border-radius: 4px;
+					background: var(--card); color: var(--ink); max-width: 100%;
+				}
+				button { font: inherit; cursor: pointer; }
+				.primary { font-weight: 600; padding: 0.45rem 1rem; border: 0; border-radius: 5px; background: var(--accent); color: var(--bg); }
+				.link { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; }
+				.notice { padding: 0.75rem 1rem; border-radius: 5px; background: var(--card); border: 1px solid var(--rule); margin-bottom: 0.75rem; }
+				.notice.bad { border-left: 4px solid var(--debt); }
+				.hint { color: var(--soft); font-size: 0.9rem; }
+				td.what .muted { display: block; font-size: 0.85rem; }
+				form.inline { display: inline; margin: 0; }
+				.card { border: 1px solid var(--rule); border-radius: 6px; background: var(--card); padding: 0.75rem 0.9rem; margin: 0 0 0.6rem; }
+				.card .head { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; align-items: baseline; }
+				.card .grow { flex: 1; }
+			}
+		</style>
+	}
+}
+
+templ financeNav(active string) {
+	<div class="tabs">
+		for _, l := range []struct{ href, label string }{
+			{"/finance", i18n.F(ctx).Report},
+			{"/finance/transactions", i18n.F(ctx).Transactions},
+			{"/finance/suspense", i18n.F(ctx).Suspense},
+		} {
+			if l.href == active {
+				<strong>{ l.label }</strong>
+			} else {
+				<a href={ templ.URL(l.href) }>{ l.label }</a>
+			}
+		}
+	</div>
+}
+
+func yearURL(path string, y int) templ.SafeURL {
+	return templ.URL(path + "?year=" + strconv.Itoa(y))
+}
+
+func categoryURL(year int, c finance.CategoryTotal) templ.SafeURL {
+	cat := "-1"
+	if c.CategoryID != 0 {
+		cat = strconv.FormatInt(c.CategoryID, 10)
+	}
+	return templ.URL("/finance/transactions?year=" + strconv.Itoa(year) + "&category=" + cat)
+}
+
+func balanceStat(ctx context.Context, label string, b *finance.Balance) Stat {
+	if b == nil {
+		return Stat{Label: label, Value: "—"}
+	}
+	return Stat{Label: label, Value: i18n.Money(ctx, b.Amount)}
+}
+
+func endOfYear(year int) date.Date { return date.Date(strconv.Itoa(year) + "-12-31") }
+
+// FinancePage is the year's report and the recorded balances.
+templ FinancePage(f FinanceReport) {
+	@Layout(i18n.F(ctx).Finance) {
+		@financeStyles()
+		<section class="finance">
+			@financeNav("/finance")
+			if f.Problem != "" {
+				<div class="notice bad">{ f.Problem }</div>
+			}
+			<p class="hint">
+				if f.Setting.CreditFrom != nil {
+					{ i18n.F(ctx).CreditFromIs(i18n.Date(ctx, *f.Setting.CreditFrom)) }
+				} else {
+					{ i18n.F(ctx).CreditFromUnset }
+				}
+				if f.Setting.BusinessID != "" {
+					{ " " + i18n.F(ctx).BusinessIDIs(f.Setting.BusinessID) }
+				}
+			</p>
+			if len(f.Years) == 0 {
+				<div class="empty">{ i18n.F(ctx).NoData } <a href="/import">{ i18n.T(ctx).Import }</a></div>
+			} else {
+				{{ r := f.Report }}
+				<div class="tabs">
+					for _, y := range f.Years {
+						if y == r.Year {
+							<strong>{ strconv.Itoa(y) }</strong>
+						} else {
+							<a href={ yearURL("/finance", y) }>{ strconv.Itoa(y) }</a>
+						}
+					}
+				</div>
+				{{ endLabel, end := i18n.F(ctx).BalanceOn(i18n.Date(ctx, endOfYear(r.Year))), r.End }}
+				if r.Current != nil {
+					{{ endLabel, end = i18n.F(ctx).BalanceOn(i18n.Date(ctx, r.CurrentOn)), r.Current }}
+				}
+				@Stats(
+					balanceStat(ctx, i18n.F(ctx).BalanceOn(i18n.Date(ctx, endOfYear(r.Year-1))), r.Start),
+					Stat{Label: i18n.F(ctx).Income, Value: i18n.Money(ctx, r.InTotal), Class: "credit"},
+					Stat{Label: i18n.F(ctx).Spending, Value: i18n.Money(ctx, r.OutTotal), Class: "debt"},
+					Stat{Label: i18n.F(ctx).Net, Value: i18n.Money(ctx, r.InTotal+r.OutTotal), Class: SignClass(r.InTotal + r.OutTotal)},
+					balanceStat(ctx, endLabel, end),
+				)
+				if r.FirstOn != nil {
+					<p class="hint">{ i18n.F(ctx).Covers(i18n.Date(ctx, *r.FirstOn), i18n.Date(ctx, *r.LastOn)) }</p>
+				}
+				<div class="split">
+					@categoryTable(i18n.F(ctx).Income, r.Year, r.Income, r.InTotal)
+					@categoryTable(i18n.F(ctx).Spending, r.Year, r.Spending, r.OutTotal)
+				</div>
+			}
+			<h2>{ i18n.F(ctx).RecordedBalances }</h2>
+			<p class="hint">{ i18n.F(ctx).RecordedBalancesHelp }</p>
+			if len(f.Recorded) == 0 {
+				<p class="muted">{ i18n.F(ctx).NoRecordedBalances }</p>
+			} else {
+				<div class="scroll">
+					<table>
+						<thead>
+							<tr>
+								<th>{ i18n.F(ctx).Day }</th>
+								<th class="num">{ i18n.T(ctx).Balance }</th>
+								<th>{ i18n.F(ctx).Check }</th>
+								<th></th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, b := range f.Recorded {
+								<tr>
+									<td>{ i18n.Date(ctx, b.AsOf) }</td>
+									<td class="num">{ i18n.Money(ctx, b.Amount) }</td>
+									<td>
+										switch {
+											case b.Expected == nil:
+												<span class="muted">—</span>
+											case b.Difference() == 0:
+												{ i18n.F(ctx).Matches }
+											default:
+												<span class="debt">{ i18n.F(ctx).OffBy(i18n.Money(ctx, b.Difference())) }</span>
+										}
+									</td>
+									<td>
+										<form class="inline" method="post" action="/finance/balances/delete">
+											<input type="hidden" name="as_of" value={ string(b.AsOf) }/>
+											<button class="link" type="submit">{ i18n.F(ctx).Remove }</button>
+										</form>
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			}
+			<form method="post" action="/finance/balances" class="row">
+				<label>{ i18n.F(ctx).Day } <input type="date" name="as_of" value={ string(f.DefaultDay) } required/></label>
+				<label>{ i18n.F(ctx).BalanceAmount } <input type="text" name="amount" inputmode="decimal" required placeholder="1234,56"/></label>
+				<button class="primary" type="submit">{ i18n.F(ctx).Record }</button>
+			</form>
+		</section>
+	}
+}
+
+templ categoryTable(title string, year int, rows []finance.CategoryTotal, total money.Cents) {
+	<div>
+		<h2>{ title }</h2>
+		if len(rows) == 0 {
+			<p class="muted">{ i18n.F(ctx).None }</p>
+		} else {
+			<div class="scroll">
+				<table>
+					<thead>
+						<tr>
+							<th>{ i18n.F(ctx).Category }</th>
+							<th class="num">{ i18n.F(ctx).Count }</th>
+							<th class="num">{ i18n.T(ctx).Amount }</th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, c := range rows {
+							<tr>
+								<td>
+									<a href={ categoryURL(year, c) }>
+										if c.Name == "" {
+											{ i18n.F(ctx).Uncategorised }
+										} else {
+											{ c.Name }
+										}
+									</a>
+								</td>
+								<td class="num">{ strconv.FormatInt(c.Count, 10) }</td>
+								@Money(c.Amount)
+							</tr>
+						}
+					</tbody>
+					<tfoot>
+						<tr>
+							<td>{ i18n.F(ctx).Total }</td>
+							<td></td>
+							@Money(total)
+						</tr>
+					</tfoot>
+				</table>
+			</div>
+		}
+	</div>
+}
+
+func transactionsURL(year int, category int64) templ.SafeURL {
+	u := "/finance/transactions?year=" + strconv.Itoa(year)
+	if category != 0 {
+		u += "&category=" + strconv.FormatInt(category, 10)
+	}
+	return templ.URL(u)
+}
+
+func joinDot(parts ...string) string {
+	out := ""
+	for _, p := range parts {
+		if p == "" {
+			continue
+		}
+		if out != "" {
+			out += " · "
+		}
+		out += p
+	}
+	return out
+}
+
+// FinanceTransactionsPage lists transactions, with the member each was
+// credited to.
+templ FinanceTransactionsPage(f FinanceTransactions) {
+	@Layout(i18n.F(ctx).Transactions) {
+		@financeStyles()
+		<section class="finance">
+			@financeNav("/finance/transactions")
+			<div class="tabs">
+				if f.Year == 0 {
+					<strong>{ i18n.F(ctx).AllYears }</strong>
+				} else {
+					<a href={ transactionsURL(0, f.Category) }>{ i18n.F(ctx).AllYears }</a>
+				}
+				for _, y := range f.Years {
+					if y == f.Year {
+						<strong>{ strconv.Itoa(y) }</strong>
+					} else {
+						<a href={ transactionsURL(y, f.Category) }>{ strconv.Itoa(y) }</a>
+					}
+				}
+			</div>
+			<form method="get" class="row">
+				<input type="hidden" name="year" value={ strconv.Itoa(f.Year) }/>
+				<label>
+					{ i18n.F(ctx).Category }
+					<select name="category">
+						<option value="0">{ i18n.F(ctx).AllCategories }</option>
+						<option value="-1" selected?={ f.Category == -1 }>{ i18n.F(ctx).Uncategorised }</option>
+						for _, c := range f.Categories {
+							<option value={ strconv.FormatInt(c.ID, 10) } selected?={ c.ID == f.Category }>{ c.Name }</option>
+						}
+					</select>
+				</label>
+				<button class="primary" type="submit">OK</button>
+			</form>
+			if len(f.Rows) == 0 {
+				<div class="empty">{ i18n.F(ctx).NoTransactions }</div>
+			} else {
+				<div class="scroll">
+					<table>
+						<thead>
+							<tr>
+								<th>{ i18n.T(ctx).Date }</th>
+								<th>{ i18n.F(ctx).Counterparty }</th>
+								<th class="num">{ i18n.T(ctx).Amount }</th>
+								<th>{ i18n.F(ctx).Category }</th>
+								<th>{ i18n.F(ctx).Member }</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, t := range f.Rows {
+								<tr>
+									<td class="muted">{ i18n.Date(ctx, t.BookedOn) }</td>
+									<td class="what">
+										{ t.Counterparty.String }
+										<span class="muted">{ joinDot(t.Description.String, t.Message.String) }</span>
+									</td>
+									@Money(t.AmountCents)
+									<td>
+										if t.Category == "" {
+											<span class="muted">—</span>
+										} else {
+											{ t.Category }
+										}
+									</td>
+									<td>
+										switch {
+											case t.MemberID != 0:
+												<a href={ templ.URL("/members/" + strconv.FormatInt(t.MemberID, 10)) }>#{ strconv.FormatInt(t.MemberID, 10) }</a>
+												if t.EntryID == 0 {
+													<span class="muted">{ " " + i18n.F(ctx).NotCredited }</span>
+												}
+											case t.InSuspense != 0:
+												<a href="/finance/suspense">{ i18n.F(ctx).InSuspense }</a>
+										}
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			}
+		</section>
+	}
+}
+
+// FinanceSuspensePage lists the payments nobody has matched, each with a
+// form to match it.
+templ FinanceSuspensePage(f FinanceSuspense) {
+	@Layout(i18n.F(ctx).Suspense) {
+		@financeStyles()
+		<section class="finance">
+			@financeNav("/finance/suspense")
+			if f.Problem != "" {
+				<div class="notice bad">{ f.Problem }</div>
+			}
+			<p class="hint">{ i18n.F(ctx).SuspenseIntro }</p>
+			if len(f.Items) == 0 {
+				<div class="empty">{ i18n.F(ctx).NoSuspense }</div>
+			}
+			for _, it := range f.Items {
+				<div class="card">
+					<div class="head">
+						<span class="muted">{ i18n.Date(ctx, it.EntryDate) }</span>
+						<strong>{ it.Counterparty.String }</strong>
+						<span class="ref">{ it.Reference.String }</span>
+						<span class="grow"></span>
+						<span class="credit">{ i18n.Money(ctx, it.CreditCents) } €</span>
+					</div>
+					if it.Message.String != "" {
+						<div class="muted">{ it.Message.String }</div>
+					}
+					if it.Suggested != 0 {
+						<div class="hint">{ i18n.F(ctx).Suggested(it.SuggestedName) }</div>
+					}
+					<form method="post" action="/finance/suspense/resolve" class="row">
+						<input type="hidden" name="entry" value={ strconv.FormatInt(it.ID, 10) }/>
+						<label>
+							{ i18n.F(ctx).AssignMember }
+							<select name="member" required>
+								<option value=""></option>
+								for _, m := range f.Members {
+									<option value={ strconv.FormatInt(m.ID, 10) } selected?={ m.ID == it.Suggested }>#{ strconv.FormatInt(m.ID, 10) } { m.Name }</option>
+								}
+							</select>
+						</label>
+						<label>
+							{ i18n.F(ctx).AssignInvoice }
+							<input type="number" name="invoice" min="1"/>
+						</label>
+						<button class="primary" type="submit">{ i18n.F(ctx).Assign }</button>
+					</form>
+					<form method="post" action="/finance/suspense/dismiss" class="inline" title={ i18n.F(ctx).NotAMemberHelp }>
+						<input type="hidden" name="entry" value={ strconv.FormatInt(it.ID, 10) }/>
+						<button class="link" type="submit">{ i18n.F(ctx).NotAMember }</button>
+					</form>
+				</div>
+			}
+		</section>
+	}
+}

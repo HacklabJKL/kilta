@@ -35,6 +35,7 @@ type ImportMember struct {
 // ImportReview is everything on the review page.
 type ImportReview struct {
 	Members []ImportMember // in the order they are listed
+	Bank    ImportBank
 	Unknown []ImportUnknown
 }
 
@@ -180,7 +181,7 @@ templ ImportReviewPage(r ImportReview) {
 	@Layout(i18n.T(ctx).Import) {
 		@importStyles()
 		<section class="import">
-			<h2>{ i18n.T(ctx).ImportReviewTitle(len(r.Members) + len(r.Unknown)) }</h2>
+			<h2>{ i18n.T(ctx).ImportReviewTitle(len(r.Members) + len(r.Bank.Files) + len(r.Unknown)) }</h2>
 			<form method="post" action="/import/apply">
 				<input type="hidden" name="count" value={ strconv.Itoa(len(r.Members)) }/>
 				if len(r.Unknown) > 0 {
@@ -203,11 +204,12 @@ templ ImportReviewPage(r ImportReview) {
 						@memberCard(m)
 					}
 				}
+				@importBankSection(r.Bank)
 				<div class="bar">
-					if r.Count(registry.Ready)+r.Count(registry.Check) > 0 {
+					if r.Count(registry.Ready)+r.Count(registry.Check)+r.Bank.Importable() > 0 {
 						<button class="primary" type="submit">{ i18n.T(ctx).ImportButton }</button>
 					}
-					if len(r.Members) > 0 {
+					if len(r.Members)+len(r.Bank.Files) > 0 {
 						<button class="secondary" type="submit" formaction="/import/review">{ i18n.T(ctx).ImportReviewAgain }</button>
 					}
 					<a href="/import">{ i18n.T(ctx).ImportStartOver }</a>

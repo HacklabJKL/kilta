@@ -9,7 +9,10 @@ import (
 	"time"
 
 	"github.com/HacklabJKL/kilta/internal/date"
+	"github.com/HacklabJKL/kilta/internal/finance"
 	"github.com/HacklabJKL/kilta/internal/importer"
+	"github.com/HacklabJKL/kilta/internal/importer/epassi"
+	"github.com/HacklabJKL/kilta/internal/importer/holvi"
 	"github.com/HacklabJKL/kilta/internal/importer/registry"
 	"github.com/HacklabJKL/kilta/internal/money"
 )
@@ -121,6 +124,8 @@ func importIssueFI(i registry.Issue) string {
 		return fmt.Sprintf("Seuraava veloitusajo veloittaa %d %s (%s), yhteensä %s.", len(i.Months), plural(len(i.Months), "kuukauden", "kuukautta"), months(Finnish, i.Months), plainMoney(i.Amount, Finnish))
 	case registry.ChargedAfterEnd:
 		return "Rekisteri veloitti päättymisen jälkeen (viimeksi " + months(Finnish, []date.Period{i.Date}) + ")."
+	case finance.RegistryPaidOnOrAfterStart:
+		return fiFinance.RegistryPaidAfter(dmy(string(i.Date)))
 	case registry.DoorNotGranted:
 		return fmt.Sprintf("SSH-avaimet (%d) tallennetaan, mutta oven avausoikeutta ei anneta, koska jäsenyys ei ole voimassa.", i.N)
 	}
@@ -195,6 +200,8 @@ func importIssueEN(i registry.Issue) string {
 		return fmt.Sprintf("The next accrual run will charge %d %s (%s), %s in all.", len(i.Months), plural(len(i.Months), "month", "months"), months(English, i.Months), plainMoney(i.Amount, English))
 	case registry.ChargedAfterEnd:
 		return "The registry charged after the end month (last " + months(English, []date.Period{i.Date}) + ")."
+	case finance.RegistryPaidOnOrAfterStart:
+		return enFinance.RegistryPaidAfter(dmy(string(i.Date)))
 	case registry.DoorNotGranted:
 		return fmt.Sprintf("%d SSH %s kept, but door access is not granted: the membership is not active.", i.N, plural(i.N, "key is", "keys are"))
 	}
@@ -226,15 +233,25 @@ func importReasonEN(r importer.Reason) string {
 }
 
 func importKindFI(kind string) string {
-	if kind == registry.Kind {
+	switch kind {
+	case registry.Kind:
 		return "Jäsentiedostot hacklab-jasenrekisteristä (members/…), yksi kustakin jäsenestä"
+	case holvi.Kind:
+		return fiFinance.KindJournal
+	case epassi.Kind:
+		return fiFinance.KindEpassi
 	}
 	return kind
 }
 
 func importKindEN(kind string) string {
-	if kind == registry.Kind {
+	switch kind {
+	case registry.Kind:
 		return "Member files from hacklab-jasenrekisteri (members/…), one per member"
+	case holvi.Kind:
+		return enFinance.KindJournal
+	case epassi.Kind:
+		return enFinance.KindEpassi
 	}
 	return kind
 }

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/HacklabJKL/kilta/internal/auth"
+	"github.com/HacklabJKL/kilta/internal/date"
 	"github.com/HacklabJKL/kilta/internal/i18n"
 	"github.com/HacklabJKL/kilta/internal/importer"
 	"github.com/HacklabJKL/kilta/internal/importer/registry"
@@ -119,7 +120,7 @@ func importPreview(w http.ResponseWriter, r *http.Request) {
 		}
 		files = append(files, importer.File{Name: baseName(h.Filename), Data: data})
 	}
-	review(w, r, files, status, nil)
+	review(w, r, files, status, nil, nil)
 }
 
 // baseName is a file's name without any directory a browser sent with it.
@@ -176,6 +177,11 @@ func importReviewAgain(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	bank, err := readBankForm(r)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	files := make([]importer.File, len(subs))
 	// A file stays ticked or unticked as the person left it; one that could
 	// not be ticked before is ticked once it can be imported.
@@ -184,13 +190,17 @@ func importReviewAgain(w http.ResponseWriter, r *http.Request) {
 		files[i] = s.File
 		ticked[s.Name] = s.picked || !s.shown
 	}
-	review(w, r, files, membership.Active, ticked)
+	for _, b := range bank.files {
+		files = append(files, b.File)
+		ticked[b.Name] = b.picked || !b.shown
+	}
+	review(w, r, files, membership.Active, ticked, bank.creditFrom)
 }
 
-func review(w http.ResponseWriter, r *http.Request, files []importer.File, status membership.Status, ticked map[string]bool) {
+func review(w http.ResponseWriter, r *http.Request, files []importer.File, status membership.Status, ticked map[string]bool, creditFrom *date.Date) {
 	ctx := r.Context()
 	l := lab.FromContext(ctx)
-	rev, err := importer.Plan(ctx, l.Q, files, status, l.Today())
+	rev, err := importer.PlanWith(ctx, l.Q, files, status, l.Today(), creditFrom)
 	if err != nil {
 		serverError(w, r, err)
 		return
@@ -205,6 +215,12 @@ func review(w http.ResponseWriter, r *http.Request, files []importer.File, statu
 	}
 	for _, u := range rev.Unknown {
 		page.Unknown = append(page.Unknown, views.ImportUnknown{Name: u.Name, Reason: u.Reason})
+	}
+	if rev.Bank() {
+		if page.Bank, err = bankReview(r, rev, ticked, creditFrom); err != nil {
+			serverError(w, r, err)
+			return
+		}
 	}
 	render(w, r, views.ImportReviewPage(page))
 }
@@ -240,7 +256,7 @@ func importApply(w http.ResponseWriter, r *http.Request) {
 			results = append(results, res)
 			continue
 		}
-		p, err := registry.PlanFile(ctx, l.Q, s.Name, s.Data, *s.Overrides.Status, today, s.Overrides)
+		p, err := importer.PlanMember(ctx, l.Q, s.Name, s.Data, *s.Overrides.Status, today, s.Overrides)
 		if err != nil {
 			serverError(w, r, err)
 			return
@@ -264,5 +280,6 @@ func importApply(w http.ResponseWriter, r *http.Request) {
 		}
 		results = append(results, res)
 	}
+	results = append(results, applyBank(r)...)
 	render(w, r, views.ImportResultPage(results))
 }

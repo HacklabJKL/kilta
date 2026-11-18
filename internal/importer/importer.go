@@ -10,6 +10,8 @@ import (
 	"bytes"
 	"unicode/utf8"
 
+	"github.com/HacklabJKL/kilta/internal/importer/epassi"
+	"github.com/HacklabJKL/kilta/internal/importer/holvi"
 	"github.com/HacklabJKL/kilta/internal/importer/registry"
 )
 
@@ -26,6 +28,8 @@ type Kind struct {
 // Kinds are tried in order; the first that recognises a file has it.
 var Kinds = []Kind{
 	{ID: registry.Kind, MaxBytes: registry.MaxBytes, Detect: registry.Detect},
+	{ID: holvi.Kind, MaxBytes: holvi.MaxBytes, Detect: holvi.Detect},
+	{ID: epassi.Kind, MaxBytes: epassi.MaxBytes, Detect: epassi.Detect},
 }
 
 // MaxBytes is the largest file any kind takes.

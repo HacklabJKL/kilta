@@ -1,0 +1,216 @@
+package views
+
+import (
+	"encoding/base64"
+	"strconv"
+
+	"github.com/HacklabJKL/kilta/internal/date"
+	"github.com/HacklabJKL/kilta/internal/finance"
+	"github.com/HacklabJKL/kilta/internal/i18n"
+)
+
+// Bank and Epassi files on the Import page. They travel back with the
+// review form like member files, in fields of their own (bank_…), so the
+// two kinds never mix.
+
+// ImportBankFile is one Holvi journal or Epassi export on the review page.
+type ImportBankFile struct {
+	Index   int
+	Journal *finance.JournalPlan // one of these two
+	Epassi  *finance.EpassiPlan
+	Ticked  bool
+}
+
+func (f ImportBankFile) name() string {
+	if f.Journal != nil {
+		return f.Journal.FileName
+	}
+	return f.Epassi.FileName
+}
+
+func (f ImportBankFile) data() []byte {
+	if f.Journal != nil {
+		return f.Journal.Data
+	}
+	return f.Epassi.Data
+}
+
+// Importable reports whether nothing stops the file.
+func (f ImportBankFile) Importable() bool {
+	if f.Journal != nil {
+		return f.Journal.Importable()
+	}
+	return f.Epassi.Importable()
+}
+
+func (f ImportBankFile) blockers() []finance.Issue {
+	if f.Journal != nil {
+		return f.Journal.Blockers
+	}
+	return f.Epassi.Blockers
+}
+
+func (f ImportBankFile) warnings() []finance.Issue {
+	if f.Journal != nil {
+		return f.Journal.Warnings
+	}
+	return f.Epassi.Warnings
+}
+
+func (f ImportBankFile) payments() finance.Counts {
+	if f.Journal != nil {
+		return f.Journal.Payments
+	}
+	return f.Epassi.Payments
+}
+
+// ImportBank is the bank part of the review page.
+type ImportBank struct {
+	Files []ImportBankFile
+	// The day the lab credits members from, if set.
+	Set *date.Date
+	// What the day field shows, and the day the plans were made with: only
+	// that one is imported with, so what is imported is what was reviewed.
+	Value, Reviewed string
+	Suggested       date.Date
+}
+
+// Importable is how many files can be imported.
+func (b ImportBank) Importable() int {
+	n := 0
+	for _, f := range b.Files {
+		if f.Importable() {
+			n++
+		}
+	}
+	return n
+}
+
+var postings = []finance.Posting{finance.ToMember, finance.ToInvoice, finance.ToSuspense, finance.ToProvider, finance.AlreadyPosted}
+
+templ importBankSection(b ImportBank) {
+	<input type="hidden" name="bank_count" value={ strconv.Itoa(len(b.Files)) }/>
+	if len(b.Files) > 0 {
+		<h2>{ i18n.F(ctx).BankFiles }</h2>
+		<div class="notice">
+			if b.Set != nil {
+				{ i18n.F(ctx).CreditFromSet(i18n.Date(ctx, *b.Set)) }
+			} else {
+				<div class="field">
+					<label for="credit_from">{ i18n.F(ctx).CreditFromLabel }</label>
+					<input type="date" name="credit_from" value={ b.Value } id="credit_from"/>
+					<p class="hint">{ i18n.F(ctx).CreditFromHelp(i18n.Date(ctx, b.Suggested)) }</p>
+				</div>
+			}
+			<input type="hidden" name="credit_from_reviewed" value={ b.Reviewed }/>
+		</div>
+		for _, f := range b.Files {
+			@bankCard(f)
+		}
+	}
+}
+
+templ bankCard(f ImportBankFile) {
+	<div class={ "card", templ.KV("blocked", !f.Importable()), templ.KV("ready", f.Importable()) }>
+		<input type="hidden" name={ field("bank_name", f.Index) } value={ f.name() }/>
+		<input type="hidden" name={ field("bank_data", f.Index) } value={ base64.StdEncoding.EncodeToString(f.data()) }/>
+		<div class="head">
+			if f.Importable() {
+				<input type="hidden" name={ field("bank_shown", f.Index) } value="1"/>
+				<input type="checkbox" name={ field("bank_pick", f.Index) } value="1" checked?={ f.Ticked } title={ i18n.F(ctx).BankTick } aria-label={ i18n.F(ctx).BankTick }/>
+			}
+			<span class="who">{ f.name() }</span>
+			<span class="grow"></span>
+			<span class="chip">
+				if f.Journal != nil {
+					Holvi
+				} else {
+					ePassi
+				}
+			</span>
+		</div>
+		@bankIssues("blockers", f.blockers())
+		@bankIssues("warnings", f.warnings())
+		<div class="body">
+			if j := f.Journal; j != nil {
+				@journalFacts(j)
+			}
+			if e := f.Epassi; e != nil {
+				@epassiFacts(e)
+			}
+			{{ c := f.payments() }}
+			if c.Posted()+c.N[finance.AlreadyPosted] > 0 {
+				<div class="facts">
+					<div class="k">{ i18n.F(ctx).PaymentsHeading }</div>
+				</div>
+				<div class="facts">
+					for _, p := range postings {
+						if c.N[p] > 0 {
+							<div><strong>{ strconv.Itoa(c.N[p]) }</strong> { i18n.F(ctx).Posting(p) } · { i18n.Money(ctx, c.Amount[p]) } €</div>
+						}
+					}
+				</div>
+			}
+		</div>
+	</div>
+}
+
+templ bankIssues(class string, issues []finance.Issue) {
+	if len(issues) > 0 {
+		<ul class={ "msgs", class }>
+			for _, i := range issues {
+				<li>{ i18n.F(ctx).Issue(i) }</li>
+			}
+		</ul>
+	}
+}
+
+templ journalFacts(j *finance.JournalPlan) {
+	<div class="facts">
+		<div>{ i18n.F(ctx).BusinessIDIs(j.Journal.BusinessID) }</div>
+		if j.Journal.From != "" {
+			<div>{ i18n.Date(ctx, j.Journal.From) } – { i18n.Date(ctx, j.Journal.To) }</div>
+		}
+		<div>{ i18n.F(ctx).Rows(len(j.Journal.Transactions), j.Fresh, j.Known) }</div>
+		<div>{ i18n.F(ctx).InOut(i18n.Money(ctx, j.In), i18n.Money(ctx, j.Out)) }</div>
+	</div>
+	if j.Recategorised > 0 {
+		<p class="hint">{ i18n.F(ctx).Recategorised(j.Recategorised) }</p>
+	}
+	if len(j.NewCategories) > 0 {
+		<p class="hint">{ i18n.F(ctx).NewCategories(j.NewCategories) }</p>
+	}
+	if len(j.Journal.Problems) > 0 {
+		<ul class="msgs blockers">
+			for _, p := range j.Journal.Problems {
+				<li>{ i18n.F(ctx).HolviProblem(p) }</li>
+			}
+		</ul>
+	}
+	if len(j.Missing) > 0 {
+		<details>
+			<summary>{ i18n.F(ctx).MissingRows }</summary>
+			<ul class="msgs notes">
+				for _, m := range j.Missing {
+					<li>{ i18n.Date(ctx, m.BookedOn) } · { m.Counterparty } · { i18n.Money(ctx, m.Amount) } €</li>
+				}
+			</ul>
+		</details>
+	}
+}
+
+templ epassiFacts(e *finance.EpassiPlan) {
+	<div class="facts">
+		<div>{ i18n.F(ctx).EpassiTotals(e.Payments.Posted(), i18n.Money(ctx, e.Gross), i18n.Money(ctx, e.Net), i18n.Money(ctx, e.Fee)) }</div>
+		if e.Export.Skipped > 0 {
+			<div class="muted">{ i18n.F(ctx).Skipped(e.Export.Skipped) }</div>
+		}
+	</div>
+	if len(e.Export.Problems) > 0 {
+		<ul class="msgs blockers">
+			for _, p := range e.Export.Problems {
+				<li>{ i18n.F(ctx).EpassiProblem(p) }</li>
+			}
+		</ul>
+	}
+}

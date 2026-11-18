@@ -27,9 +27,14 @@ type Payment struct {
 	// Zero to match by reference.
 	MemberID int64
 	// The asset account the money arrived in; the bank account if zero.
-	AccountID   int64
-	Description string
-	CreatedBy   string
+	AccountID int64
+	// What a payment provider kept of Amount as its commission, debited to
+	// FeeAccountID: the member is credited all of Amount, and Amount - Fee
+	// arrives in AccountID.
+	Fee          money.Cents
+	FeeAccountID int64
+	Description  string
+	CreatedBy    string
 }
 
 // PaymentResult says what a payment was matched to.
@@ -46,15 +51,27 @@ type PaymentResult struct {
 // member's reference, current or from before, credits the member's account;
 // anything else goes to the suspense account until a person matches it.
 func RecordPayment(ctx context.Context, db *sql.DB, p Payment) (PaymentResult, error) {
-	if p.Amount <= 0 {
-		return PaymentResult{}, fmt.Errorf("a payment must be positive, got %s", p.Amount)
-	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return PaymentResult{}, err
 	}
 	defer tx.Rollback()
-	q := New(tx)
+	res, err := RecordPaymentIn(ctx, New(tx), p)
+	if err != nil {
+		return PaymentResult{}, err
+	}
+	return res, tx.Commit()
+}
+
+// RecordPaymentIn is RecordPayment within a transaction the caller has, so
+// an import can post many payments and its own rows all or not at all.
+func RecordPaymentIn(ctx context.Context, q *Queries, p Payment) (PaymentResult, error) {
+	if p.Amount <= 0 {
+		return PaymentResult{}, fmt.Errorf("a payment must be positive, got %s", p.Amount)
+	}
+	if p.Fee < 0 || p.Fee >= p.Amount || (p.Fee > 0 && p.FeeAccountID == 0) {
+		return PaymentResult{}, fmt.Errorf("a payment's fee must be less than the payment and have an account, got %s of %s", p.Fee, p.Amount)
+	}
 	accounts, err := LoadAccounts(ctx, q)
 	if err != nil {
 		return PaymentResult{}, err
@@ -87,7 +104,10 @@ func RecordPayment(ctx context.Context, db *sql.DB, p Payment) (PaymentResult, e
 		Source: p.Source, SourceID: p.SourceID,
 		Reference: p.Reference, Counterparty: p.Counterparty, Message: p.Message,
 		CreatedBy: p.CreatedBy,
-		Lines:     []ledger.Line{ledger.Debit(into, p.Amount)},
+		Lines:     []ledger.Line{ledger.Debit(into, p.Amount-p.Fee)},
+	}
+	if p.Fee > 0 {
+		entry.Lines = append(entry.Lines, ledger.Debit(p.FeeAccountID, p.Fee))
 	}
 	entry.Lines = append(entry.Lines, creditLines(ctx, q, accounts, res, p.Amount)...)
 
@@ -96,7 +116,7 @@ func RecordPayment(ctx context.Context, db *sql.DB, p Payment) (PaymentResult, e
 		return PaymentResult{}, err
 	}
 	res.EntryID, res.Posted = id, posted
-	return res, tx.Commit()
+	return res, nil
 }
 
 // creditLines credits a payment: to an invoice up to what it still owes and
@@ -133,7 +153,16 @@ func ResolveSuspense(ctx context.Context, db *sql.DB, paymentEntryID, memberID, 
 		return 0, err
 	}
 	defer tx.Rollback()
-	q := New(tx)
+	id, err := ResolveSuspenseIn(ctx, New(tx), paymentEntryID, memberID, invoiceID, on, by)
+	if err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
+}
+
+// ResolveSuspenseIn is ResolveSuspense within a transaction the caller has,
+// so the change can be logged with it.
+func ResolveSuspenseIn(ctx context.Context, q *Queries, paymentEntryID, memberID, invoiceID int64, on date.Date, by string) (int64, error) {
 	accounts, err := LoadAccounts(ctx, q)
 	if err != nil {
 		return 0, err
@@ -166,7 +195,7 @@ func ResolveSuspense(ctx context.Context, db *sql.DB, paymentEntryID, memberID, 
 	if !posted {
 		return 0, fmt.Errorf("entry %d has already been matched", paymentEntryID)
 	}
-	return id, tx.Commit()
+	return id, nil
 }
 
 // SuspenseSource marks the entries that match a payment out of suspense; the

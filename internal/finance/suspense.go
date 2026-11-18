@@ -1,0 +1,207 @@
+package finance
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"unicode"
+
+	"golang.org/x/text/unicode/norm"
+
+	"github.com/HacklabJKL/kilta/internal/date"
+	"github.com/HacklabJKL/kilta/internal/db/labdb"
+	"github.com/HacklabJKL/kilta/internal/ledger"
+	"github.com/HacklabJKL/kilta/internal/money"
+)
+
+// SuspenseItem is a payment nobody has matched yet, with the member whose
+// name the payer's matches, if exactly one does. A name match is only ever
+// a suggestion: a wrong one credits the wrong person's membership.
+type SuspenseItem struct {
+	labdb.SuspenseEntriesRow
+	Suggested     int64
+	SuggestedName string
+}
+
+// Suspense lists the payments in suspense, oldest first.
+func Suspense(ctx context.Context, q *labdb.Queries) ([]SuspenseItem, error) {
+	rows, err := q.SuspenseEntries(ctx)
+	if err != nil {
+		return nil, err
+	}
+	members, err := q.ListMembers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]SuspenseItem, len(rows))
+	for i, r := range rows {
+		out[i] = SuspenseItem{SuspenseEntriesRow: r}
+		var hits []labdb.ListMembersRow
+		for _, m := range members {
+			if NameMatches(labdb.DisplayName(m.FirstNames, m.LastName), r.Counterparty.String) {
+				hits = append(hits, m)
+			}
+		}
+		if len(hits) == 1 {
+			out[i].Suggested = hits[0].ID
+			out[i].SuggestedName = labdb.DisplayName(hits[0].FirstNames, hits[0].LastName)
+		}
+	}
+	return out, nil
+}
+
+// nameParts are a name's words in lower case without accents, leaving out
+// one-letter ones.
+func nameParts(s string) []string {
+	var b strings.Builder
+	for _, r := range norm.NFD.String(strings.ToLower(s)) {
+		switch {
+		case unicode.Is(unicode.Mn, r):
+		case unicode.IsLetter(r) || unicode.IsDigit(r):
+			b.WriteRune(r)
+		default:
+			b.WriteRune(' ')
+		}
+	}
+	var out []string
+	for _, f := range strings.Fields(b.String()) {
+		if len([]rune(f)) > 1 {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// NameMatches reports whether every part of a member's name is among the
+// payer's name parts, in any order: "Aino Virtanen" matches "VIRTANEN AINO
+// MARIA".
+func NameMatches(member, payer string) bool {
+	mp, pp := nameParts(member), nameParts(payer)
+	if len(mp) == 0 || len(pp) == 0 {
+		return false
+	}
+	have := map[string]bool{}
+	for _, p := range pp {
+		have[p] = true
+	}
+	for _, p := range mp {
+		if !have[p] {
+			return false
+		}
+	}
+	return true
+}
+
+// SuspenseChange is what member_change records when the board matches a
+// payment out of suspense.
+const SuspenseChange = "suspense-resolved"
+
+// ErrNotInSuspense means the payment is not in suspense, or has been matched.
+var ErrNotInSuspense = errors.New("that payment is not in suspense")
+
+func inSuspense(ctx context.Context, q *labdb.Queries, entryID int64) (labdb.SuspenseEntriesRow, error) {
+	rows, err := q.SuspenseEntries(ctx)
+	if err != nil {
+		return labdb.SuspenseEntriesRow{}, err
+	}
+	for _, r := range rows {
+		if r.ID == entryID {
+			return r, nil
+		}
+	}
+	return labdb.SuspenseEntriesRow{}, ErrNotInSuspense
+}
+
+// Resolve credits a payment in suspense to a member, and to one of their
+// invoices if invoiceID is not zero, and records it in the member's change
+// log.
+func Resolve(ctx context.Context, db *sql.DB, entryID, memberID, invoiceID int64, on date.Date, by string) (int64, error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	q := labdb.New(tx)
+	row, err := inSuspense(ctx, q, entryID)
+	if err != nil {
+		return 0, err
+	}
+	if _, err := q.GetMember(ctx, memberID); errors.Is(err, sql.ErrNoRows) {
+		return 0, fmt.Errorf("no member %d", memberID)
+	} else if err != nil {
+		return 0, err
+	}
+	if invoiceID != 0 {
+		invs, err := q.InvoicesOfMember(ctx, memberID)
+		if err != nil {
+			return 0, err
+		}
+		found := false
+		for _, inv := range invs {
+			found = found || inv.ID == invoiceID
+		}
+		if !found {
+			return 0, fmt.Errorf("member %d has no invoice %d", memberID, invoiceID)
+		}
+	}
+	id, err := labdb.ResolveSuspenseIn(ctx, q, entryID, memberID, invoiceID, on, by)
+	if err != nil {
+		return 0, err
+	}
+	detail, err := json.Marshal(struct {
+		Payment     int64       `json:"payment_entry"`
+		Entry       int64       `json:"entry"`
+		Invoice     int64       `json:"invoice,omitempty"`
+		AmountCents money.Cents `json:"amount_cents"`
+		PaidOn      date.Date   `json:"paid_on"`
+	}{entryID, id, invoiceID, row.CreditCents, row.EntryDate})
+	if err != nil {
+		return 0, err
+	}
+	if err := q.FinanceRecordChange(ctx, labdb.FinanceRecordChangeParams{
+		Actor: by, MemberID: memberID, Action: SuspenseChange, Detail: optional(string(detail)),
+	}); err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
+}
+
+// Dismiss takes a payment out of suspense as not any member's: a donation,
+// a sale, a refund from a supplier. It goes to other income. Like Resolve,
+// it can be done once per payment.
+func Dismiss(ctx context.Context, db *sql.DB, entryID int64, on date.Date, by, language string) (int64, error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	q := labdb.New(tx)
+	row, err := inSuspense(ctx, q, entryID)
+	if err != nil {
+		return 0, err
+	}
+	accounts, err := labdb.LoadAccounts(ctx, q)
+	if err != nil {
+		return 0, err
+	}
+	other, err := EnsureAccount(ctx, q, ledger.OtherIncome, language)
+	if err != nil {
+		return 0, err
+	}
+	id, posted, err := labdb.Post(ctx, q, ledger.Entry{
+		Date: on, Description: fmt.Sprintf("Unallocated receipt %d is not a member's payment", entryID),
+		Source: labdb.SuspenseSource, SourceID: strconv.FormatInt(entryID, 10), CreatedBy: by,
+		Lines: []ledger.Line{ledger.Debit(accounts[ledger.Suspense], row.CreditCents), ledger.Credit(other, row.CreditCents)},
+	})
+	if err != nil {
+		return 0, err
+	}
+	if !posted {
+		return 0, ErrNotInSuspense
+	}
+	return id, tx.Commit()
+}

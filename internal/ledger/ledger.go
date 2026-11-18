@@ -36,6 +36,19 @@ const (
 // Roles lists every role, for checking and for setting up a lab.
 var Roles = []string{Receivables, Bank, Suspense, MembershipIncome, CreditLosses}
 
+// Roles of accounts Kilta creates when it first needs them, so a lab that
+// never uses them never has them.
+const (
+	// What a payment provider (Epassi) owes the lab: members' payments
+	// through it, less its commission, until it pays them out to the bank.
+	ProviderReceivable = "provider_receivable"
+	// Payment providers' commissions: the lab's cost, not the member's debt.
+	ProviderFees = "provider_fees"
+	// Money in that nobody owed: what the board takes out of suspense as not
+	// a member's payment.
+	OtherIncome = "other_income"
+)
+
 // Entry is a journal entry to post.
 type Entry struct {
 	Date        date.Date

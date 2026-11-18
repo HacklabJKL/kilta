@@ -70,6 +70,9 @@ func importFiles(ctx context.Context, labs *lab.Registry, args []string) error {
 		counts[p.Tier()]++
 		printPlan(os.Stdout, m, p)
 	}
+	if review.Bank() {
+		fmt.Printf("%d bank and Epassi files: import those on the Import page.\n", len(review.Journals)+len(review.Epassi))
+	}
 	if len(review.Unknown) > 0 {
 		fmt.Println("Not recognised:")
 		for _, u := range review.Unknown {
@@ -95,7 +98,7 @@ func importFiles(ctx context.Context, labs *lab.Registry, args []string) error {
 		}
 		// Planned again, so a file that clashes with one imported a moment
 		// ago in this same run is refused rather than half written.
-		again, err := registry.PlanFile(ctx, l.Q, p.FileName, p.Data, p.Status, today, registry.Overrides{})
+		again, err := importer.PlanMember(ctx, l.Q, p.FileName, p.Data, p.Status, today, registry.Overrides{})
 		if err != nil {
 			return err
 		}

@@ -30,6 +30,39 @@ type Account struct {
 	Archived int64
 }
 
+type BankBalance struct {
+	AsOf        date.Date
+	AmountCents money.Cents
+	RecordedBy  sql.NullString
+	RecordedAt  timestamp.Time
+}
+
+type BankSetting struct {
+	ID              int64
+	HolviBusinessID sql.NullString
+	CreditFromDate  *date.Date
+	CreditFromSetBy sql.NullString
+	CreditFromSetAt *timestamp.Time
+}
+
+type BankTransaction struct {
+	ID           int64
+	Source       string
+	SourceID     string
+	BookedOn     date.Date
+	ValueDate    *date.Date
+	Type         string
+	Subtype      sql.NullString
+	AmountCents  money.Cents
+	Counterparty sql.NullString
+	Description  sql.NullString
+	Reference    sql.NullString
+	Message      sql.NullString
+	CategoryID   sql.NullInt64
+	ImportedBy   sql.NullString
+	ImportedAt   timestamp.Time
+}
+
 type DirectoryChange struct {
 	ID          int64
 	ChangedAt   timestamp.Time
@@ -38,6 +71,11 @@ type DirectoryChange struct {
 	TargetUser  sql.NullString
 	TargetLabel sql.NullString
 	Detail      sql.NullString
+}
+
+type FinanceCategory struct {
+	ID   int64
+	Name string
 }
 
 type Invoice struct {

@@ -95,7 +95,7 @@ var fi = Messages{
 	ImportReviewFiles: "Tarkista tiedostot",
 	ImportAccepted:    "Tuotavat tiedostot",
 	ImportKind:        importKindFI,
-	ImportBankNote:    "Rekisterin maksuilla ei ole pankin tunnistetta. Aloita pankkitapahtumien tuonti vasta rekisteritiedostojen viimeisen päivityksen jälkeen, ettei samoja maksuja hyvitetä kahdesti.",
+	ImportBankNote:    "Rekisterin maksuilla ei ole pankin tunnistetta. Siksi pankki- ja ePassi-maksut hyvitetään jäsenille vasta ensimmäisellä pankkituonnilla valittavasta päivästä alkaen, joka on rekisterin viimeisen maksun jälkeen, ja rekisterin tuonti torjuu siitä alkaen tehdyt maksut. Samaa maksua ei hyvitetä kahdesti.",
 	ImportNoFiles:     "Tiedostoja ei tullut perille.",
 	ImportTooMany:     func(n int) string { return fmt.Sprintf("Enintään %d tiedostoa kerralla.", n) },
 	ImportReviewTitle: func(n int) string {
@@ -246,7 +246,7 @@ var en = Messages{
 	ImportReviewFiles: "Review files",
 	ImportAccepted:    "Accepted files",
 	ImportKind:        importKindEN,
-	ImportBankNote:    "Payments in the registry carry no bank identifier. Start importing bank transactions after the date the registry files were last updated, or those payments will be credited twice.",
+	ImportBankNote:    "Payments in the registry carry no bank identifier. So bank and Epassi payments credit members only from a day chosen on the first bank import, after the registry's last payment, and the registry import refuses payments from that day on. No payment is credited twice.",
 	ImportNoFiles:     "No files were received.",
 	ImportTooMany:     func(n int) string { return fmt.Sprintf("At most %d files at a time.", n) },
 	ImportReviewTitle: func(n int) string {
