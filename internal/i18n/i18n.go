@@ -18,6 +18,8 @@ import (
 	"golang.org/x/text/language"
 
 	"github.com/HacklabJKL/kilta/internal/date"
+	"github.com/HacklabJKL/kilta/internal/importer"
+	"github.com/HacklabJKL/kilta/internal/importer/registry"
 	"github.com/HacklabJKL/kilta/internal/membership"
 	"github.com/HacklabJKL/kilta/internal/money"
 )
@@ -96,6 +98,54 @@ type Messages struct {
 
 	// Formats
 	Months [12]string // nominative month names
+
+	// Import
+	Import               string
+	ImportIntro          string
+	ImportFiles          string
+	ImportStatusFor      string // the status every member file is imported with
+	ImportStatusHelp     string
+	ImportReviewFiles    string
+	ImportAccepted       string
+	ImportKind           func(kind string) string // what each kind of file is
+	ImportBankNote       string
+	ImportNoFiles        string
+	ImportTooMany        func(max int) string
+	ImportReviewTitle    func(files int) string
+	ImportNotRecognised  string
+	ImportReason         func(importer.Reason) string
+	ImportReady          string
+	ImportToCheck        string
+	ImportBlocked        string
+	ImportAlready        string
+	ImportTick           string
+	ImportDetails        string
+	ImportStatus         string
+	ImportFirstNames     string
+	ImportLastName       string
+	ImportEndMonth       string // when a paused, unpaid or former member's membership ended
+	ImportFile           string
+	ImportFeeNow         string
+	ImportFeeFrom        func(fee, month string) string
+	ImportEmail          string
+	ImportLanguageTown   string
+	ImportLedgerCounts   func(charges, payments, adjustments int) string
+	ImportDoorKeys       string
+	ImportEntries        func(n int) string
+	ImportEntryKind      func(registry.EntryKind) string
+	ImportButton         string
+	ImportReviewAgain    string
+	ImportStartOver      string
+	ImportResultTitle    func(ok, total int) string
+	ImportNothingTicked  string
+	ImportDone           func(member int64, entries int, balance string) string
+	ImportAlreadyDone    string
+	ImportOpenMember     string
+	ImportMore           string
+	ImportIssue          func(registry.Issue) string
+	ImportFeeName        string // the recurring charge an import creates, in the lab's books
+	ImportPaymentWord    string // a payment line without a note
+	ImportAdjustmentWord string // an adjustment without a note
 }
 
 // For returns the messages in a language, Finnish if it is not one we have.

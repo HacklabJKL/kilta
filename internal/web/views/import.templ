@@ -1,0 +1,439 @@
+package views
+
+import (
+	"context"
+	"encoding/base64"
+	"slices"
+	"strconv"
+
+	"github.com/HacklabJKL/kilta/internal/date"
+	"github.com/HacklabJKL/kilta/internal/i18n"
+	"github.com/HacklabJKL/kilta/internal/importer"
+	"github.com/HacklabJKL/kilta/internal/importer/registry"
+	"github.com/HacklabJKL/kilta/internal/membership"
+)
+
+// The Import page: three steps, each a full page. Drop files, review what
+// each would become, import the ones ticked. Nothing is written before the
+// last step, and the files travel back with the review form instead of being
+// kept on the server, so an abandoned review leaves nothing behind. It works
+// without JavaScript, which the site's policy does not run anyway.
+
+// ImportUnknown is a file no kind recognised.
+type ImportUnknown struct {
+	Name   string
+	Reason importer.Reason
+}
+
+// ImportMember is one member file on the review page.
+type ImportMember struct {
+	Index  int
+	Plan   *registry.Plan
+	Ticked bool
+}
+
+// ImportReview is everything on the review page.
+type ImportReview struct {
+	Members []ImportMember // in the order they are listed
+	Unknown []ImportUnknown
+}
+
+// Count is how many member files are in a tier.
+func (r ImportReview) Count(t registry.Tier) int {
+	n := 0
+	for _, m := range r.Members {
+		if m.Plan.Tier() == t {
+			n++
+		}
+	}
+	return n
+}
+
+// ImportResult is what happened to one ticked file.
+type ImportResult struct {
+	FileName string
+	MemberID int64 // zero if nothing was imported
+	OK       bool
+	Message  string
+	Issues   []registry.Issue
+}
+
+var importStyle = templ.NewOnceHandle()
+
+templ importStyles() {
+	@importStyle.Once() {
+		<style>
+			@scope (.import) {
+				.field { margin: 1.25rem 0; }
+				.field > label { display: block; font-weight: 600; margin-bottom: 0.3rem; }
+				.drop {
+					display: block; border: 2px dashed var(--rule); border-radius: 8px; padding: 2rem 1rem;
+					text-align: center; background: var(--card);
+				}
+				.drop input { display: block; margin: 0.75rem auto 0; max-width: 100%; }
+				.hint { color: var(--soft); font-size: 0.9rem; margin: 0.3rem 0 0; }
+				select, input[type=text], input[type=month] {
+					font: inherit; padding: 0.35rem 0.5rem; border: 1px solid var(--rule); border-radius: 4px;
+					background: var(--card); color: var(--ink); max-width: 100%;
+				}
+				.primary {
+					font: inherit; font-weight: 600; padding: 0.55rem 1.2rem; border: 0; border-radius: 5px;
+					background: var(--accent); color: var(--bg); cursor: pointer;
+				}
+				.secondary {
+					font: inherit; padding: 0.5rem 1rem; border: 1px solid var(--accent); border-radius: 5px;
+					background: none; color: var(--accent); cursor: pointer;
+				}
+				.summary { display: flex; flex-wrap: wrap; gap: 0.4rem 1.25rem; margin: 0.5rem 0 1rem; }
+				.card { border: 1px solid var(--rule); border-radius: 6px; background: var(--card); margin: 0 0 0.5rem; }
+				.card.blocked { border-left: 4px solid var(--debt); }
+				.card.check { border-left: 4px solid #c58a1d; }
+				.card.ready { border-left: 4px solid var(--accent); }
+				.card.done { opacity: 0.7; }
+				.head { display: flex; gap: 0.4rem 0.9rem; align-items: center; flex-wrap: wrap; padding: 0.6rem 0.9rem; }
+				.head .who { font-weight: 600; }
+				.head .grow { flex: 1; }
+				.head input[type=checkbox] { width: 1.1rem; height: 1.1rem; }
+				.chip {
+					font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; padding: 0.1rem 0.45rem;
+					border-radius: 3px; border: 1px solid var(--rule); color: var(--soft);
+				}
+				details > summary { padding: 0 0.9rem 0.6rem; cursor: pointer; color: var(--soft); font-size: 0.85rem; }
+				.body { padding: 0 0.9rem 0.9rem; }
+				.names { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 0.5rem 0; }
+				.names label { font-size: 0.8rem; color: var(--soft); display: flex; flex-direction: column; gap: 0.2rem; }
+				.facts {
+					display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: 0.5rem 1rem;
+					margin: 0.5rem 0; font-size: 0.9rem;
+				}
+				.k { font-size: 0.7rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--soft); }
+				ul.msgs { margin: 0; padding: 0 0.9rem 0.6rem 2.1rem; font-size: 0.92rem; }
+				ul.blockers li { color: var(--debt); }
+				ul.warnings li { color: #9a6a10; }
+				ul.notes li { color: var(--soft); }
+				@media (prefers-color-scheme: dark) { ul.warnings li { color: #e0b155; } }
+				.notice {
+					padding: 0.75rem 1rem; border-radius: 5px; background: var(--card); border: 1px solid var(--rule);
+					margin-bottom: 0.5rem;
+				}
+				.notice.bad { border-left: 4px solid var(--debt); }
+				.notice.good { border-left: 4px solid var(--accent); }
+				.bar {
+					position: sticky; bottom: 0; background: var(--bg); padding: 1rem 0; border-top: 1px solid var(--rule);
+					display: flex; gap: 1rem; align-items: center; flex-wrap: wrap;
+				}
+				code { font-size: 0.8rem; word-break: break-all; }
+				table { min-width: 0; }
+			}
+		</style>
+	}
+}
+
+// ImportUploadPage is the first step: drop files and choose a status.
+templ ImportUploadPage(problem string) {
+	@Layout(i18n.T(ctx).Import) {
+		@importStyles()
+		<section class="import">
+			<h2>{ i18n.T(ctx).Import }</h2>
+			if problem != "" {
+				<div class="notice bad">{ problem }</div>
+			}
+			<form method="post" action="/import/preview" enctype="multipart/form-data">
+				<label class="drop">
+					<strong>{ i18n.T(ctx).ImportFiles }</strong>
+					<input type="file" name="files" multiple required/>
+					<p class="hint">{ i18n.T(ctx).ImportIntro }</p>
+				</label>
+				<div class="field">
+					<label for="status">{ i18n.T(ctx).ImportStatusFor }</label>
+					@statusSelect("status", "status", membership.Active)
+					<p class="hint">{ i18n.T(ctx).ImportStatusHelp }</p>
+				</div>
+				<p><button class="primary" type="submit">{ i18n.T(ctx).ImportReviewFiles }</button></p>
+			</form>
+			<h2>{ i18n.T(ctx).ImportAccepted }</h2>
+			<ul>
+				for _, k := range importer.Kinds {
+					<li>{ i18n.T(ctx).ImportKind(k.ID) }</li>
+				}
+			</ul>
+			<p class="hint">{ i18n.T(ctx).ImportBankNote }</p>
+		</section>
+	}
+}
+
+templ statusSelect(id, name string, selected membership.Status) {
+	<select
+		if id != "" {
+			id={ id }
+		}
+		name={ name }
+	>
+		for _, s := range registry.Statuses {
+			<option value={ string(s) } selected?={ s == selected }>{ i18n.T(ctx).Status(s) }</option>
+		}
+	</select>
+}
+
+// ImportReviewPage is the second step: what each file would become.
+templ ImportReviewPage(r ImportReview) {
+	@Layout(i18n.T(ctx).Import) {
+		@importStyles()
+		<section class="import">
+			<h2>{ i18n.T(ctx).ImportReviewTitle(len(r.Members) + len(r.Unknown)) }</h2>
+			<form method="post" action="/import/apply">
+				<input type="hidden" name="count" value={ strconv.Itoa(len(r.Members)) }/>
+				if len(r.Unknown) > 0 {
+					<h2>{ i18n.T(ctx).ImportNotRecognised }</h2>
+					for _, u := range r.Unknown {
+						<div class="notice bad"><strong>{ u.Name }</strong>: { i18n.T(ctx).ImportReason(u.Reason) }</div>
+					}
+				}
+				if len(r.Members) > 0 {
+					<h2>{ i18n.T(ctx).Members }</h2>
+					<div class="summary">
+						<span><strong>{ strconv.Itoa(r.Count(registry.Ready)) }</strong> { i18n.T(ctx).ImportReady }</span>
+						<span><strong>{ strconv.Itoa(r.Count(registry.Check)) }</strong> { i18n.T(ctx).ImportToCheck }</span>
+						<span class={ templ.KV("debt", r.Count(registry.Blocked) > 0) }><strong>{ strconv.Itoa(r.Count(registry.Blocked)) }</strong> { i18n.T(ctx).ImportBlocked }</span>
+						if n := r.Count(registry.Done); n > 0 {
+							<span><strong>{ strconv.Itoa(n) }</strong> { i18n.T(ctx).ImportAlready }</span>
+						}
+					</div>
+					for _, m := range r.Members {
+						@memberCard(m)
+					}
+				}
+				<div class="bar">
+					if r.Count(registry.Ready)+r.Count(registry.Check) > 0 {
+						<button class="primary" type="submit">{ i18n.T(ctx).ImportButton }</button>
+					}
+					if len(r.Members) > 0 {
+						<button class="secondary" type="submit" formaction="/import/review">{ i18n.T(ctx).ImportReviewAgain }</button>
+					}
+					<a href="/import">{ i18n.T(ctx).ImportStartOver }</a>
+				</div>
+			</form>
+		</section>
+	}
+}
+
+func field(name string, i int) string { return name + "_" + strconv.Itoa(i) }
+
+func tierClass(t registry.Tier) string {
+	return [...]string{"blocked", "check", "ready", "done"}[t]
+}
+
+func tierLabel(ctx context.Context, t registry.Tier) string {
+	m := i18n.T(ctx)
+	return [...]string{m.ImportBlocked, m.ImportToCheck, m.ImportReady, m.ImportAlready}[t]
+}
+
+func endMonthValue(p date.Period) string {
+	if p == "" {
+		return ""
+	}
+	return string(p)[:7]
+}
+
+func newestFirst(es []registry.Entry) []registry.Entry {
+	out := slices.Clone(es)
+	slices.Reverse(out)
+	return out
+}
+
+templ memberCard(m ImportMember) {
+	{{ p := m.Plan }}
+	{{ tier := p.Tier() }}
+	<div class={ "card", tierClass(tier) }>
+		<input type="hidden" name={ field("name", m.Index) } value={ p.FileName }/>
+		<input type="hidden" name={ field("data", m.Index) } value={ base64.StdEncoding.EncodeToString(p.Data) }/>
+		<div class="head">
+			if tier == registry.Check || tier == registry.Ready {
+				<input type="hidden" name={ field("shown", m.Index) } value="1"/>
+				<input type="checkbox" name={ field("pick", m.Index) } value="1" checked?={ m.Ticked } title={ i18n.T(ctx).ImportTick } aria-label={ i18n.T(ctx).ImportTick }/>
+			}
+			<span class="who">
+				if name := labelName(p); name != "" {
+					{ name }
+				} else {
+					{ p.FileName }
+				}
+			</span>
+			if p.ID != 0 {
+				<span class="ref">
+					#{ strconv.FormatInt(p.ID, 10) } · { p.Reference }
+					if p.OldReference != "" {
+						· { i18n.T(ctx).OldReference(p.OldReference) }
+					}
+				</span>
+			}
+			<span class="grow"></span>
+			<span class={ SignClass(p.Balance) }>{ i18n.Money(ctx, p.Balance) }</span>
+			<span class="chip">{ tierLabel(ctx, tier) }</span>
+		</div>
+		@issueList("blockers", p.Blockers)
+		@issueList("warnings", p.Warnings)
+		@issueList("notes", p.Notes)
+		<details open?={ tier == registry.Blocked || tier == registry.Check }>
+			<summary>{ i18n.T(ctx).ImportDetails }</summary>
+			<div class="body">
+				<div class="names">
+					<label>
+						{ i18n.T(ctx).ImportFirstNames }
+						<input type="text" name={ field("first", m.Index) } value={ p.FirstNames }/>
+					</label>
+					<label>
+						{ i18n.T(ctx).ImportLastName }
+						<input type="text" name={ field("last", m.Index) } value={ p.LastName }/>
+					</label>
+					<label>
+						{ i18n.T(ctx).ImportStatus }
+						@statusSelect("", field("status", m.Index), p.Status)
+					</label>
+					<label>
+						{ i18n.T(ctx).ImportEndMonth }
+						<input type="month" name={ field("end", m.Index) } value={ endMonthValue(p.EndMonth) }/>
+					</label>
+				</div>
+				<div class="facts">
+					<div><div class="k">{ i18n.T(ctx).ImportFile }</div>{ p.FileName }</div>
+					<div>
+						<div class="k">{ i18n.T(ctx).Date }</div>
+						if p.FileJoinedOn != nil {
+							{ i18n.T(ctx).Joined(i18n.Date(ctx, *p.FileJoinedOn)) }
+						} else {
+							—
+						}
+					</div>
+					<div>
+						<div class="k">{ i18n.T(ctx).ImportFeeNow }</div>
+						if p.HasFee {
+							{ i18n.T(ctx).ImportFeeFrom(i18n.Money(ctx, p.Fee), i18n.Period(ctx, p.FeeFrom)) }
+						} else {
+							—
+						}
+					</div>
+					<div><div class="k">{ i18n.T(ctx).ImportEmail }</div>{ orDash(p.Email) }</div>
+					<div><div class="k">{ i18n.T(ctx).ImportLanguageTown }</div>{ orDash(p.Language) } · { orDash(p.Municipality) }</div>
+					<div><div class="k">{ i18n.T(ctx).Ledger }</div>{ i18n.T(ctx).ImportLedgerCounts(p.ChargeCount, p.PaymentCount, p.AdjustedCount) }</div>
+				</div>
+				if len(p.Keys) > 0 {
+					<div class="facts">
+						<div>
+							<div class="k">{ i18n.T(ctx).ImportDoorKeys }</div>
+							for _, k := range p.Keys {
+								<div>
+									<code>{ shortKey(k.Value) }</code>
+									if k.Label != "" {
+										({ k.Label })
+									}
+								</div>
+							}
+						</div>
+					</div>
+				}
+				if len(p.Entries) > 0 {
+					<details>
+						<summary>{ i18n.T(ctx).ImportEntries(len(p.Entries)) }</summary>
+						<div class="scroll">
+							<table>
+								<thead>
+									<tr>
+										<th>{ i18n.T(ctx).Date }</th>
+										<th>{ i18n.T(ctx).Kind }</th>
+										<th>{ i18n.T(ctx).Description }</th>
+										<th>{ i18n.T(ctx).Amount }</th>
+									</tr>
+								</thead>
+								<tbody>
+									for _, e := range newestFirst(p.Entries) {
+										<tr>
+											<td class="muted">{ i18n.Date(ctx, e.Date) }</td>
+											<td>{ i18n.T(ctx).ImportEntryKind(e.Kind) }</td>
+											<td>{ e.Note }</td>
+											@Money(e.Amount)
+										</tr>
+									}
+								</tbody>
+							</table>
+						</div>
+					</details>
+				}
+			</div>
+		</details>
+	</div>
+}
+
+templ issueList(class string, issues []registry.Issue) {
+	if len(issues) > 0 {
+		<ul class={ "msgs", class }>
+			for _, i := range issues {
+				<li>{ i18n.T(ctx).ImportIssue(i) }</li>
+			}
+		</ul>
+	}
+}
+
+func labelName(p *registry.Plan) string {
+	switch {
+	case p.FirstNames == "":
+		return p.LastName
+	case p.LastName == "":
+		return p.FirstNames
+	}
+	return p.FirstNames + " " + p.LastName
+}
+
+func orDash(s string) string {
+	if s == "" {
+		return "—"
+	}
+	return s
+}
+
+func shortKey(k string) string {
+	if len(k) > 48 {
+		return k[:48] + "…"
+	}
+	return k
+}
+
+// ImportResultPage is the last step: what was imported, and what was not.
+templ ImportResultPage(results []ImportResult) {
+	{{ ok := 0 }}
+	for _, r := range results {
+		if r.OK {
+			{{ ok++ }}
+		}
+	}
+	@Layout(i18n.T(ctx).Import) {
+		@importStyles()
+		<section class="import">
+			<h2>{ i18n.T(ctx).ImportResultTitle(ok, len(results)) }</h2>
+			if len(results) == 0 {
+				<div class="notice">{ i18n.T(ctx).ImportNothingTicked }</div>
+			}
+			for _, r := range results {
+				if !r.OK {
+					<div class="notice bad">
+						<strong>{ r.FileName }</strong>: { r.Message }
+						for _, i := range r.Issues {
+							{ i18n.T(ctx).ImportIssue(i) }
+						}
+					</div>
+				}
+			}
+			for _, r := range results {
+				if r.OK {
+					<div class="notice good">
+						<strong>{ r.FileName }</strong>: { r.Message }
+						if r.MemberID != 0 {
+							<a href={ templ.URL("/members/" + strconv.FormatInt(r.MemberID, 10)) }>{ i18n.T(ctx).ImportOpenMember }</a>
+						}
+					</div>
+				}
+			}
+			<p><a href="/import">{ i18n.T(ctx).ImportMore }</a> · <a href="/">{ i18n.T(ctx).Members }</a></p>
+		</section>
+	}
+}

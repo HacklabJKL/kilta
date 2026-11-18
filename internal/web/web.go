@@ -36,6 +36,7 @@ func Register(mux *http.ServeMux, a *auth.Auth) {
 	mux.HandleFunc("GET /{$}", home)
 	mux.HandleFunc("GET /members/{id}", memberPage)
 	mux.HandleFunc("POST /lang", setLanguage)
+	registerImport(mux)
 
 	a.Pages = auth.Pages{
 		Expired: func(w http.ResponseWriter, r *http.Request) {

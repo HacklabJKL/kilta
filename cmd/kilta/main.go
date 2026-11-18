@@ -7,6 +7,7 @@
 //	kilta link SLUG MEMBER SUBJECT      link a sign-in to a member
 //	kilta grant SLUG MEMBER ROLE        give a member a role here
 //	kilta seed SLUG                     fill a lab with obviously fake demo members
+//	kilta import SLUG FILE|DIR…         import members from the old registry
 //
 // Every command reads and writes the databases in the directory given by
 // KILTA_DATA (default ./data). The server signs session cookies with
@@ -44,7 +45,8 @@ const usage = `usage:
   kilta lab list
   kilta link SLUG MEMBER_ID SUBJECT
   kilta grant SLUG MEMBER_ID ROLE
-  kilta seed SLUG`
+  kilta seed SLUG
+  kilta import [-dry] [-status active] SLUG FILE|DIR...`
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -87,6 +89,8 @@ func run(ctx context.Context, args []string) error {
 		return grant(ctx, labs, args[1:])
 	case len(args) == 2 && args[0] == "seed":
 		return seed(ctx, labs, args[1])
+	case args[0] == "import":
+		return importFiles(ctx, labs, args[1:])
 	}
 	return errors.New(usage)
 }

@@ -127,15 +127,50 @@ zone), never the server's.
 
 | Path | What |
 |---|---|
-| `cmd/kilta` | The command: `serve`, `lab add`, `lab list`, `seed` |
+| `cmd/kilta` | The command: `serve`, `lab add`, `lab list`, `seed`, `import` |
 | `internal/money`, `date`, `timestamp`, `reference`, `membership`, `sshkey` | Domain rules and value types, no I/O |
 | `internal/db` | Opening and migrating databases; `controldb` and `labdb` hold the SQL and sqlc output |
 | `internal/lab` | Finding the lab for a request |
 | `internal/auth` | Who is signed in (sign-in itself is not built yet) |
 | `internal/i18n` | Translations and number and date formats |
 | `internal/api` | Huma operations |
+| `internal/importer` | The Import page's kinds of file, detected from content; `registry` reads the old member files |
 | `internal/web` | Page handlers, templ views and static files |
 | `internal/server` | Puts it all together |
+
+### Importing members from the old registry
+
+The board imports on one page, **Import** (`/import`). Files are dropped
+together, as many as there are; each file's kind is worked out from its
+content, never its name, and anything else is listed as not recognised. Kinds
+live in `internal/importer`, so a later kind (Holvi's journal, Epassi's
+export) is one more entry there and a section of its own on the page.
+
+Member files from `hacklab-jasenrekisteri` go through three steps: choose
+the status (the files do not record it) and drop them; review, where what
+cannot be imported or needs a look is listed first and open, and names,
+status and the month membership ended can be corrected; import the ticked
+ones. Each member is written in its own transaction and checked against its
+file (same number of entries, same balance to the cent), or rolled back.
+
+- **The member's id, and so their reference**, is kept. A date-based
+  reference from before the derived scheme becomes a payment alias.
+- **The ledger as the file has it**: a negative line on the 1st is a charge,
+  any other negative line an adjustment, a positive line a payment, each
+  marked `source = 'registry'` with an id naming the line, so nothing is
+  posted twice. Two charges in one month are refused.
+- **The fee from the first month the file has not charged.** Past months keep
+  the file's amounts; months it skipped are reported and never charged.
+- **SSH keys** become `ssh` access tokens; an active member is granted
+  `door.unlock`. A key someone else holds is refused.
+- **Dropping a file again is safe**: an imported file shows as already
+  imported, and a changed version is refused. Import only creates.
+
+Registry payments carry no bank identifier, so start importing bank
+transactions after the registry files were last updated.
+
+`kilta import [-dry] [-status active] SLUG FILE|DIR...` prints the same
+review and imports what can be, for big batches from a shell.
 
 ## Development
 

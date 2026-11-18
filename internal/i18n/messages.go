@@ -1,6 +1,11 @@
 package i18n
 
-import "github.com/HacklabJKL/kilta/internal/membership"
+import (
+	"fmt"
+
+	"github.com/HacklabJKL/kilta/internal/importer/registry"
+	"github.com/HacklabJKL/kilta/internal/membership"
+)
 
 var fi = Messages{
 	LanguageName: "Suomi",
@@ -80,6 +85,77 @@ var fi = Messages{
 
 	Months: [12]string{"tammikuu", "helmikuu", "maaliskuu", "huhtikuu", "toukokuu", "kesäkuu",
 		"heinäkuu", "elokuu", "syyskuu", "lokakuu", "marraskuu", "joulukuu"},
+
+	// Import
+	Import:            "Tuonti",
+	ImportIntro:       "Pudota tiedostot tähän, yksi tai satoja kerralla. Kunkin tiedoston laji päätellään sen sisällöstä, ei nimestä. Mitään ei tallenneta ennen kuin olet tarkistanut tiedostot.",
+	ImportFiles:       "Tiedostot",
+	ImportStatusFor:   "Jäsentiedostojen tila",
+	ImportStatusHelp:  "Vanha rekisteri piti tilan hakemistona, joten tiedostot eivät kerro sitä. Tilan voi vaihtaa jäsenkohtaisesti tarkistuksessa.",
+	ImportReviewFiles: "Tarkista tiedostot",
+	ImportAccepted:    "Tuotavat tiedostot",
+	ImportKind:        importKindFI,
+	ImportBankNote:    "Rekisterin maksuilla ei ole pankin tunnistetta. Aloita pankkitapahtumien tuonti vasta rekisteritiedostojen viimeisen päivityksen jälkeen, ettei samoja maksuja hyvitetä kahdesti.",
+	ImportNoFiles:     "Tiedostoja ei tullut perille.",
+	ImportTooMany:     func(n int) string { return fmt.Sprintf("Enintään %d tiedostoa kerralla.", n) },
+	ImportReviewTitle: func(n int) string {
+		if n == 1 {
+			return "Tarkista 1 tiedosto"
+		}
+		return fmt.Sprintf("Tarkista %d tiedostoa", n)
+	},
+	ImportNotRecognised: "Tunnistamattomat",
+	ImportReason:        importReasonFI,
+	ImportReady:         "valmis",
+	ImportToCheck:       "tarkista",
+	ImportBlocked:       "ei voi tuoda",
+	ImportAlready:       "jo tuotu",
+	ImportTick:          "Tuo tämä jäsen",
+	ImportDetails:       "Tiedot",
+	ImportStatus:        "Tila",
+	ImportFirstNames:    "Etunimet",
+	ImportLastName:      "Sukunimi",
+	ImportEndMonth:      "Päättyi",
+	ImportFile:          "Tiedosto",
+	ImportFeeNow:        "Maksu tästä eteenpäin",
+	ImportFeeFrom:       func(fee, month string) string { return fee + " " + month + " alkaen" },
+	ImportEmail:         "Sähköposti",
+	ImportLanguageTown:  "Kieli · kunta",
+	ImportLedgerCounts: func(c, p, a int) string {
+		s := fmt.Sprintf("%d %s, %d %s", c, plural(c, "veloitus", "veloitusta"), p, plural(p, "maksu", "maksua"))
+		if a > 0 {
+			s += fmt.Sprintf(", %d %s", a, plural(a, "oikaisu", "oikaisua"))
+		}
+		return s
+	},
+	ImportDoorKeys: "Oven avaimet",
+	ImportEntries:  func(n int) string { return fmt.Sprintf("Kaikki %d tapahtumaa", n) },
+	ImportEntryKind: func(k registry.EntryKind) string {
+		switch k {
+		case registry.Charge:
+			return "veloitus"
+		case registry.Payment:
+			return "maksu"
+		case registry.Adjustment:
+			return "oikaisu"
+		}
+		return string(k)
+	},
+	ImportButton:        "Tuo valitut",
+	ImportReviewAgain:   "Tarkista muutokset",
+	ImportStartOver:     "Aloita alusta",
+	ImportResultTitle:   func(ok, n int) string { return fmt.Sprintf("Tuotiin %d / %d", ok, n) },
+	ImportNothingTicked: "Mitään ei ollut valittuna.",
+	ImportDone: func(id int64, entries int, balance string) string {
+		return fmt.Sprintf("tuotiin jäseneksi %d: %d tapahtumaa, saldo %s.", id, entries, balance)
+	},
+	ImportAlreadyDone:    "oli jo tuotu, mitään ei muutettu.",
+	ImportOpenMember:     "Avaa jäsen",
+	ImportMore:           "Tuo lisää",
+	ImportIssue:          importIssueFI,
+	ImportFeeName:        "Jäsenmaksu",
+	ImportPaymentWord:    "Maksu",
+	ImportAdjustmentWord: "Oikaisu",
 }
 
 var en = Messages{
@@ -160,4 +236,75 @@ var en = Messages{
 
 	Months: [12]string{"January", "February", "March", "April", "May", "June",
 		"July", "August", "September", "October", "November", "December"},
+
+	// Import
+	Import:            "Import",
+	ImportIntro:       "Drop files here, one or several hundred at once. Each file's kind is worked out from its content, not its name. Nothing is saved until you have reviewed the files.",
+	ImportFiles:       "Files",
+	ImportStatusFor:   "Status for member files",
+	ImportStatusHelp:  "The old registry kept status as a directory, so the files do not say. It can be changed for each member on the review page.",
+	ImportReviewFiles: "Review files",
+	ImportAccepted:    "Accepted files",
+	ImportKind:        importKindEN,
+	ImportBankNote:    "Payments in the registry carry no bank identifier. Start importing bank transactions after the date the registry files were last updated, or those payments will be credited twice.",
+	ImportNoFiles:     "No files were received.",
+	ImportTooMany:     func(n int) string { return fmt.Sprintf("At most %d files at a time.", n) },
+	ImportReviewTitle: func(n int) string {
+		if n == 1 {
+			return "Review 1 file"
+		}
+		return fmt.Sprintf("Review %d files", n)
+	},
+	ImportNotRecognised: "Not recognised",
+	ImportReason:        importReasonEN,
+	ImportReady:         "ready",
+	ImportToCheck:       "check",
+	ImportBlocked:       "cannot import",
+	ImportAlready:       "already imported",
+	ImportTick:          "Import this member",
+	ImportDetails:       "Details",
+	ImportStatus:        "Status",
+	ImportFirstNames:    "First names",
+	ImportLastName:      "Last name",
+	ImportEndMonth:      "Ended",
+	ImportFile:          "File",
+	ImportFeeNow:        "Fee from now on",
+	ImportFeeFrom:       func(fee, month string) string { return fee + " from " + month },
+	ImportEmail:         "Email",
+	ImportLanguageTown:  "Language · town",
+	ImportLedgerCounts: func(c, p, a int) string {
+		s := fmt.Sprintf("%d %s, %d %s", c, plural(c, "charge", "charges"), p, plural(p, "payment", "payments"))
+		if a > 0 {
+			s += fmt.Sprintf(", %d %s", a, plural(a, "adjustment", "adjustments"))
+		}
+		return s
+	},
+	ImportDoorKeys: "Door keys",
+	ImportEntries:  func(n int) string { return fmt.Sprintf("All %d ledger entries", n) },
+	ImportEntryKind: func(k registry.EntryKind) string {
+		switch k {
+		case registry.Charge:
+			return "charge"
+		case registry.Payment:
+			return "payment"
+		case registry.Adjustment:
+			return "adjustment"
+		}
+		return string(k)
+	},
+	ImportButton:        "Import ticked",
+	ImportReviewAgain:   "Review changes",
+	ImportStartOver:     "Start over",
+	ImportResultTitle:   func(ok, n int) string { return fmt.Sprintf("Imported %d of %d", ok, n) },
+	ImportNothingTicked: "Nothing was ticked.",
+	ImportDone: func(id int64, entries int, balance string) string {
+		return fmt.Sprintf("imported as member %d: %d ledger entries, balance %s.", id, entries, balance)
+	},
+	ImportAlreadyDone:    "already imported, nothing changed.",
+	ImportOpenMember:     "Open member",
+	ImportMore:           "Import more",
+	ImportIssue:          importIssueEN,
+	ImportFeeName:        "Membership fee",
+	ImportPaymentWord:    "Payment",
+	ImportAdjustmentWord: "Adjustment",
 }
