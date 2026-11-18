@@ -60,8 +60,8 @@ Posting the recurring charges that have fallen due is **accrual**. It never
 looks at when it last ran: it works out every period that should have been
 charged and posts the ones that are missing, so it can run any number of
 times. `kilta accrue [-dry] SLUG` runs it by hand, `POST /api/accrue` from a
-script, and `kilta serve -accrue` at start and then on each lab's new day. On
-Dina, where there is no shell or cron, set `KILTA_ACCRUE=1` to turn that on;
+script, and `kilta serve -accrue` at start and then on each lab's new day. When
+deployed, set `KILTA_ACCRUE=1` to turn that on;
 it is off by default so that charging a lab's real members starts when someone
 decides it should.
 
