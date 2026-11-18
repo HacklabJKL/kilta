@@ -97,9 +97,10 @@ type NewCredential struct {
 // its comment. A credential another member holds is refused, active or not;
 // one the member had before and lost is made active again.
 //
-// The member is also granted door.unlock from today if they do not hold it:
-// in the old registry, having a key is what made someone a keyholder.
-func AddCredential(ctx context.Context, db *sql.DB, memberID int64, c NewCredential, today date.Date, ch Change) error {
+// A credential grants nothing by itself. door.unlock is a privilege the
+// board grants members one by one (GrantCapability), so a member with a key
+// but without it cannot get in.
+func AddCredential(ctx context.Context, db *sql.DB, memberID int64, c NewCredential, ch Change) error {
 	value, comment, err := access.Credential(c.Kind, c.Value)
 	if err != nil {
 		return err
@@ -139,11 +140,6 @@ func AddCredential(ctx context.Context, db *sql.DB, memberID int64, c NewCredent
 			}
 			detail["reactivated"] = held.ID
 		}
-		granted, err := grantIfMissing(ctx, q, memberID, access.DoorUnlock, today)
-		if err != nil {
-			return nil, false, err
-		}
-		detail["grantedDoor"] = granted
 		return detail, true, nil
 	})
 }

@@ -127,6 +127,7 @@ var fi = Messages{
 		}
 		return "Muutosta ei tehty."
 	},
+	NoDoorUnlock: "Ovi ei aukea näillä tunnisteilla: jäsenellä ei ole tänään oikeutta door.unlock. Hallitus myöntää sen erikseen.",
 }
 
 var en = Messages{
@@ -254,4 +255,5 @@ var en = Messages{
 		}
 		return "Nothing was changed."
 	},
+	NoDoorUnlock: "These credentials do not open the door: the member does not have door.unlock today. The board grants it separately.",
 }

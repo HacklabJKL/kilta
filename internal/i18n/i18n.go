@@ -117,6 +117,7 @@ type Messages struct {
 	Grant              string
 	Revoke             string
 	DoorError          func(code string) string // why a change was refused
+	NoDoorUnlock       string                   // has credentials but no door.unlock today
 }
 
 // For returns the messages in a language, Finnish if it is not one we have.

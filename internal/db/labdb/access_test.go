@@ -40,39 +40,45 @@ func TestCredentialsAndTheDoor(t *testing.T) {
 		t.Errorf("before adding: %+v", d)
 	}
 
-	// Adding a key keeps its comment as the label and grants the door.
-	if err := labdb.AddCredential(ctx, conn, alice, labdb.NewCredential{Kind: "ssh", Value: sshKey + " alice@laptop"}, today, ch); err != nil {
+	// Adding a key keeps its comment as the label, and grants nothing: the
+	// door stays shut until the board grants door.unlock.
+	if err := labdb.AddCredential(ctx, conn, alice, labdb.NewCredential{Kind: "ssh", Value: sshKey + " alice@laptop"}, ch); err != nil {
 		t.Fatal(err)
 	}
 	creds, _ := q.CredentialsOfMember(ctx, alice)
 	if len(creds) != 1 || creds[0].Value != sshKey || creds[0].Label.String != "alice@laptop" || creds[0].Active != 1 {
 		t.Fatalf("credentials = %+v", creds)
 	}
+	if caps, _ := q.CapabilitiesOfMember(ctx, alice); len(caps) != 0 {
+		t.Fatalf("adding a credential granted %+v", caps)
+	}
+	if d := check(sshKey); d.Allowed || d.Reason != access.CapabilityNotGranted || d.MemberID != alice {
+		t.Errorf("a key without door.unlock: %+v", d)
+	}
+	if err := labdb.GrantCapability(ctx, conn, alice, access.DoorUnlock, today, ch); err != nil {
+		t.Fatal(err)
+	}
 	caps, _ := q.CapabilitiesOfMember(ctx, alice)
 	if len(caps) != 1 || caps[0].Capability != access.DoorUnlock || caps[0].GrantedOn != today {
 		t.Fatalf("capabilities = %+v", caps)
 	}
 	if d := check(sshKey); !d.Allowed || d.MemberID != alice {
-		t.Errorf("after adding: %+v", d)
+		t.Errorf("after granting door.unlock: %+v", d)
 	}
 
 	// The same key again, by Alice or by Bob, is refused.
 	for _, who := range []int64{alice, bob} {
-		err := labdb.AddCredential(ctx, conn, who, labdb.NewCredential{Kind: "ssh", Value: sshKey + " other comment"}, today, ch)
+		err := labdb.AddCredential(ctx, conn, who, labdb.NewCredential{Kind: "ssh", Value: sshKey + " other comment"}, ch)
 		if !errors.Is(err, labdb.ErrConflict) {
 			t.Errorf("member %d adding a held key: %v", who, err)
 		}
 	}
-	if err := labdb.AddCredential(ctx, conn, alice, labdb.NewCredential{Kind: "pin", Value: "1234"}, today, ch); !errors.Is(err, access.ErrInvalid) {
+	if err := labdb.AddCredential(ctx, conn, alice, labdb.NewCredential{Kind: "pin", Value: "1234"}, ch); !errors.Is(err, access.ErrInvalid) {
 		t.Errorf("an unknown kind: %v", err)
 	}
 
-	// A second credential does not grant the door twice.
-	if err := labdb.AddCredential(ctx, conn, alice, labdb.NewCredential{Kind: "nfc", Value: "04A2B3C4", Label: "tag"}, today, ch); err != nil {
+	if err := labdb.AddCredential(ctx, conn, alice, labdb.NewCredential{Kind: "nfc", Value: "04A2B3C4", Label: "tag"}, ch); err != nil {
 		t.Fatal(err)
-	}
-	if caps, _ := q.CapabilitiesOfMember(ctx, alice); len(caps) != 1 {
-		t.Errorf("door granted twice: %+v", caps)
 	}
 
 	// Deactivating keeps the row and stops the door.
@@ -85,12 +91,12 @@ func TestCredentialsAndTheDoor(t *testing.T) {
 	if err := labdb.DeactivateCredential(ctx, conn, bob, creds[0].ID, ch); !errors.Is(err, labdb.ErrNotFound) {
 		t.Errorf("deactivating someone else's credential: %v", err)
 	}
-	err = labdb.AddCredential(ctx, conn, bob, labdb.NewCredential{Kind: "ssh", Value: sshKey}, today, ch)
+	err = labdb.AddCredential(ctx, conn, bob, labdb.NewCredential{Kind: "ssh", Value: sshKey}, ch)
 	if !errors.Is(err, labdb.ErrConflict) {
 		t.Errorf("Bob adding Alice's deactivated key: %v", err)
 	}
 	// Alice adding it again makes it active again, keeping its label.
-	if err := labdb.AddCredential(ctx, conn, alice, labdb.NewCredential{Kind: "ssh", Value: sshKey}, today, ch); err != nil {
+	if err := labdb.AddCredential(ctx, conn, alice, labdb.NewCredential{Kind: "ssh", Value: sshKey}, ch); err != nil {
 		t.Fatal(err)
 	}
 	creds, _ = q.CredentialsOfMember(ctx, alice)
@@ -138,8 +144,8 @@ func TestCredentialsAndTheDoor(t *testing.T) {
 	var version, changes int64
 	conn.QueryRow("SELECT version FROM member WHERE id = ?", alice).Scan(&version)
 	conn.QueryRow("SELECT count(*) FROM member_change WHERE member_id = ? AND actor = 'test'", alice).Scan(&changes)
-	if version != 1+changes || changes != 7 {
-		t.Errorf("version %d, %d changes; want 8 and 7", version, changes)
+	if version != 1+changes || changes != 8 {
+		t.Errorf("version %d, %d changes; want 9 and 8", version, changes)
 	}
 
 	// A write on a stale version changes nothing.
@@ -162,7 +168,7 @@ func TestTheDoorAsksAboutMembershipOnTheDay(t *testing.T) {
 		t.Fatal(err)
 	}
 	today := date.Must("2026-11-18")
-	if err := labdb.AddCredential(ctx, conn, applicant, labdb.NewCredential{Kind: "phone", Value: "+358401234567"}, today, labdb.Change{Actor: "test"}); err != nil {
+	if err := labdb.AddCredential(ctx, conn, applicant, labdb.NewCredential{Kind: "phone", Value: "+358401234567"}, labdb.Change{Actor: "test"}); err != nil {
 		t.Fatal(err)
 	}
 	d, err := labdb.CheckAccess(ctx, q, "phone", "+358401234567", access.DoorUnlock, today)

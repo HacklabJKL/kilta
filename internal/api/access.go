@@ -44,8 +44,9 @@ func registerAccess(api huma.API) {
 		Path:        "/api/members/{id}/credentials",
 		Summary:     "Give a member a credential",
 		Description: "An SSH public key, an NFC tag, a phone number or a Matrix ID. An SSH key is stored without its " +
-			"comment, and the comment becomes the label unless one is given. Also grants door.unlock from today if " +
-			"the member does not have it. A credential another member holds, active or not, is 409; one the member " +
+			"comment, and the comment becomes the label unless one is given. A credential grants nothing by itself: " +
+			"door.unlock is granted separately (grant-capability), and without it the member cannot get in. " +
+			"A credential another member holds, active or not, is 409; one the member " +
 			"had and was deactivated is made active again. Answers with the member. Board only.",
 		Tags: []string{"Door access"},
 	}, addCredential)
@@ -67,6 +68,7 @@ func registerAccess(api huma.API) {
 		Path:        "/api/members/{id}/capabilities",
 		Summary:     "Grant a capability",
 		Description: "Grants a capability, such as door.unlock, from grantedOn (default today, in the lab's time zone). " +
+			"door.unlock is a privilege granted to members one by one; neither a credential nor a fee grants it. " +
 			"A member who already holds it is 409. Answers with the member. Board only.",
 		Tags: []string{"Door access"},
 	}, grantCapability)
@@ -138,7 +140,7 @@ func addCredential(ctx context.Context, in *addCredentialInput) (*getMemberOutpu
 	return accessWrite(ctx, accessWriteInput{ID: in.ID, IfMatch: in.IfMatch}, func(l *lab.Lab, ch labdb.Change) error {
 		return labdb.AddCredential(ctx, l.DB, in.ID, labdb.NewCredential{
 			Kind: in.Body.Kind, Value: in.Body.Value, Label: strings.TrimSpace(in.Body.Label),
-		}, l.Today(), ch)
+		}, ch)
 	})
 }
 

@@ -107,8 +107,9 @@ Members open the door with **credentials** (an SSH key, an NFC tag, a phone
 number, a Matrix ID), and the door asks whether one may use a **capability**,
 `door.unlock`, today. It may when the credential is active, its holder is a
 member today, and the capability is in force today; balance does not matter.
-The board manages both on a member's page or through the API; a member sees
-their own. A door controller calls `POST /api/access/check` with a token
+A credential grants nothing by itself: `door.unlock` is a privilege the board
+grants to particular members, separately from any fee. The board manages both
+on a member's page or through the API; a member sees their own. A door controller calls `POST /api/access/check` with a token
 carrying one of the lab's door roles (`door` by default), which reaches that
 endpoint and nothing else:
 

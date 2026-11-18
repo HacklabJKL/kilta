@@ -16,7 +16,8 @@ a phone number or a Matrix ID. The door asks whether that credential may use a
   the lab's day (an applicant, or someone whose membership has ended, is not),
   and
 - they hold the capability **today**: granted on or before today and not
-  revoked from today or earlier.
+  revoked from today or earlier. The board grants it explicitly; having a
+  credential does not.
 
 Balance does not matter: members in debt are let in. That is current policy,
 not an oversight. "Today" is always the lab's own day, in its time zone.
@@ -44,8 +45,11 @@ read only, and never anyone else's.
 - A credential another member holds is refused (`409`), even a deactivated
   one. A member's own deactivated credential, added again, is made active
   again.
-- Adding a credential also grants `door.unlock` from today if the member does
-  not have it, as having a key made someone a keyholder in the old registry.
+- A credential grants nothing by itself. `door.unlock` is a privilege the
+  board grants to particular members, one by one: usually, but not always,
+  together with a door access fee, which is set separately as a recurring
+  charge. Neither implies the other. A member with an active credential but
+  no `door.unlock` today cannot get in, and their page says so.
 - Deactivating a credential keeps it, so the member's history can still name
   it. Their capabilities stay: without an active credential they cannot open
   the door anyway.

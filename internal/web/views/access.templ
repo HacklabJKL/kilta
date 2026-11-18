@@ -20,6 +20,8 @@ type DoorAccessView struct {
 	// Why the last change was refused, as a code for i18n's DoorError;
 	// empty if it was not.
 	Error string
+	// Has an active credential but not door.unlock today, so cannot get in.
+	Locked bool
 }
 
 // CredentialLine is one of the member's credentials.
@@ -77,6 +79,10 @@ templ DoorAccess(d DoorAccessView) {
 				}
 				.add label { display: grid; gap: 0.2rem; font-size: 0.8rem; color: var(--soft); }
 				.add .wide { grid-column: 1 / -1; }
+				.warning {
+					padding: 0.6rem 0.9rem; border: 1px solid var(--rule); border-left: 4px solid var(--debt);
+					border-radius: 5px; background: var(--card);
+				}
 				.error {
 					padding: 0.6rem 0.9rem; border: 1px solid var(--debt); border-radius: 5px;
 					color: var(--debt); background: var(--card);
@@ -86,6 +92,9 @@ templ DoorAccess(d DoorAccessView) {
 		<h2>{ i18n.T(ctx).DoorAccess }</h2>
 		if d.Error != "" {
 			<p class="error" role="alert">{ i18n.T(ctx).DoorError(d.Error) }</p>
+		}
+		if d.Locked {
+			<p class="warning" role="status">{ i18n.T(ctx).NoDoorUnlock }</p>
 		}
 		<h3>{ i18n.T(ctx).Credentials }</h3>
 		if len(d.Credentials) == 0 {

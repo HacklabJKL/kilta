@@ -70,12 +70,24 @@ func TestDoorAccessThroughTheAPI(t *testing.T) {
 	if len(m.Credentials) != 1 || m.Credentials[0].Value != doorKey || m.Credentials[0].Label != "testi@laptop" || !m.Credentials[0].Active {
 		t.Errorf("credentials = %+v", m.Credentials)
 	}
-	if len(m.Capabilities) != 1 || m.Capabilities[0].Capability != "door.unlock" {
-		t.Errorf("adding a key should grant the door: %+v", m.Capabilities)
+	if len(m.Capabilities) != 0 {
+		t.Errorf("adding a key must not grant anything: %+v", m.Capabilities)
+	}
+	// A key alone does not open the door: door.unlock is granted on its own.
+	if code, r := checkDoor(t, h, jkl, check); code != 403 || r.Allowed || r.MemberID != 1 || r.Reason != "capability_not_granted" {
+		t.Errorf("a key without door.unlock: %d %+v", code, r)
+	}
+	rec = doorRequest(h, jkl, "POST", "/api/members/1/capabilities", `{"capability":"door.unlock"}`)
+	if rec.Code != 200 || rec.Header().Get("ETag") != `"3"` {
+		t.Fatalf("granting door.unlock: %d %s", rec.Code, rec.Body)
+	}
+	json.Unmarshal(rec.Body.Bytes(), &m)
+	if len(m.Capabilities) != 1 || m.Capabilities[0].Capability != "door.unlock" || m.Capabilities[0].RevokedOn != nil {
+		t.Errorf("capabilities = %+v", m.Capabilities)
 	}
 
 	if code, r := checkDoor(t, h, jkl, check); code != 200 || !r.Allowed || r.MemberID != 1 || r.Reason != "ok" {
-		t.Errorf("a member with a key: %d %+v", code, r)
+		t.Errorf("a member with a key and door.unlock: %d %+v", code, r)
 	}
 	// The other lab knows nothing of it.
 	if code, r := checkDoor(t, h, hki, check); code != 403 || r.Reason != "unknown_token" {
@@ -99,13 +111,13 @@ func TestDoorAccessThroughTheAPI(t *testing.T) {
 	}
 
 	// A stale If-Match changes nothing and says the current version.
-	rec = doorRequest(h, jkl, "DELETE", "/api/members/1/capabilities/door.unlock", "", "If-Match", `"1"`)
-	if rec.Code != 412 || rec.Header().Get("ETag") != `"2"` {
+	rec = doorRequest(h, jkl, "DELETE", "/api/members/1/capabilities/door.unlock", "", "If-Match", `"2"`)
+	if rec.Code != 412 || rec.Header().Get("ETag") != `"3"` {
 		t.Errorf("stale If-Match: %d %q %s", rec.Code, rec.Header().Get("ETag"), rec.Body)
 	}
 
-	rec = doorRequest(h, jkl, "DELETE", "/api/members/1/capabilities/door.unlock", "", "If-Match", `"2"`)
-	if rec.Code != 200 || rec.Header().Get("ETag") != `"3"` {
+	rec = doorRequest(h, jkl, "DELETE", "/api/members/1/capabilities/door.unlock", "", "If-Match", `"3"`)
+	if rec.Code != 200 || rec.Header().Get("ETag") != `"4"` {
 		t.Fatalf("revoking: %d %s", rec.Code, rec.Body)
 	}
 	json.Unmarshal(rec.Body.Bytes(), &m)
@@ -183,6 +195,9 @@ func TestADoorRoleOpensTheCheckAndNothingElse(t *testing.T) {
 	if code, _ := call(board, "POST", "/api/members/1/credentials", check); code != 200 {
 		t.Fatalf("the board adding a tag: %d", code)
 	}
+	if code, _ := call(board, "POST", "/api/members/1/capabilities", `{"capability":"door.unlock"}`); code != 200 {
+		t.Fatalf("the board granting door.unlock: %d", code)
+	}
 	if code, body := call(door, "POST", "/api/access/check", check); code != 200 || !strings.Contains(body, `"allowed":true`) {
 		t.Errorf("the door asking: %d %s", code, body)
 	}
@@ -243,6 +258,9 @@ func TestMembersSeeTheirOwnCredentialsOnly(t *testing.T) {
 	if strings.Contains(page, `action="/members/1/credentials"`) {
 		t.Error("a member who is not on the board sees the form to add credentials")
 	}
+	if !strings.Contains(page, "do not open the door") {
+		t.Error("a member with a tag but no door.unlock is not told the door will not open")
+	}
 	if _, body := fetch(t, c, w.jklURL+"/api/members/1"); !strings.Contains(body, "04-OWN-TAG") {
 		t.Errorf("the API does not show a member their own credentials: %s", body)
 	}
@@ -277,10 +295,22 @@ func TestTheBoardManagesDoorAccessOnTheMemberPage(t *testing.T) {
 		t.Fatalf("adding a key: %d %q", rec.Code, rec.Header().Get("Location"))
 	}
 	page = get(h, jkl, "/members/1").Body.String()
-	for _, want := range []string{"SSH-avain", "testi@laptop", "door.unlock", `action="/members/1/capabilities/door.unlock/revoke"`, `action="/members/1/credentials/1/deactivate"`} {
+	for _, want := range []string{"SSH-avain", "testi@laptop", "Ovi ei aukea", `action="/members/1/credentials/1/deactivate"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("after adding a key, the page lacks %q", want)
 		}
+	}
+	if strings.Contains(page, `action="/members/1/capabilities/door.unlock/revoke"`) {
+		t.Error("adding a key granted door.unlock")
+	}
+
+	// door.unlock is the board's separate decision.
+	if rec := form("/members/1/capabilities", url.Values{"capability": {"door.unlock"}, "on": {"2026-01-15"}}); rec.Code != http.StatusSeeOther {
+		t.Fatalf("granting door.unlock: %d", rec.Code)
+	}
+	page = get(h, jkl, "/members/1").Body.String()
+	if !strings.Contains(page, `action="/members/1/capabilities/door.unlock/revoke"`) || strings.Contains(page, "Ovi ei aukea") {
+		t.Error("after granting door.unlock, the page should offer to revoke it and no longer warn")
 	}
 
 	// The same key again is refused, and the page says why.

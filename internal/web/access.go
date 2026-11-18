@@ -21,7 +21,7 @@ func registerAccess(mux *http.ServeMux) {
 	mux.HandleFunc("POST /members/{id}/credentials", accessForm(func(r *http.Request, l *lab.Lab, id int64, ch labdb.Change) error {
 		return credentialError(labdb.AddCredential(r.Context(), l.DB, id, labdb.NewCredential{
 			Kind: r.FormValue("kind"), Value: r.FormValue("value"), Label: r.FormValue("label"),
-		}, l.Today(), ch))
+		}, ch))
 	}))
 	mux.HandleFunc("POST /members/{id}/credentials/{credential}/deactivate", accessForm(func(r *http.Request, l *lab.Lab, id int64, ch labdb.Change) error {
 		credential, err := strconv.ParseInt(r.PathValue("credential"), 10, 64)
@@ -143,12 +143,19 @@ func doorAccess(r *http.Request, id int64) (views.DoorAccessView, error) {
 	if err != nil {
 		return d, err
 	}
+	door := false
 	for _, g := range grants {
 		ag := access.Grant{Capability: g.Capability, GrantedOn: g.GrantedOn, RevokedOn: g.RevokedOn}
 		d.Capabilities = append(d.Capabilities, views.CapabilityLine{
 			Capability: g.Capability, GrantedOn: g.GrantedOn, RevokedOn: g.RevokedOn,
 			InForce: ag.InForce(d.Today), Open: ag.Open(d.Today),
 		})
+		door = door || (g.Capability == access.DoorUnlock && ag.InForce(d.Today))
+	}
+	// A credential grants nothing by itself; say so when someone has one
+	// but no door.unlock, so nobody wonders why the door stays shut.
+	for _, c := range d.Credentials {
+		d.Locked = d.Locked || (c.Active && !door)
 	}
 	return d, nil
 }
