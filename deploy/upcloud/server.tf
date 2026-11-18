@@ -36,6 +36,11 @@ resource "upcloud_server" "kilta" {
   plan     = var.plan
   metadata = true
 
+  # Trial accounts refuse servers without UpCloud's firewall. With no
+  # upcloud_firewall_rules it filters nothing itself; only Caddy (80, 443)
+  # and SSH listen publicly anyway.
+  firewall = true
+
   template {
     storage = "Debian GNU/Linux 13 (Trixie)"
     size    = var.os_disk_size
