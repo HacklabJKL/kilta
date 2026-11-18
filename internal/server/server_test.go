@@ -106,6 +106,21 @@ func TestPagesSpeakTheLabsLanguageUnlessAskedOtherwise(t *testing.T) {
 	}
 }
 
+func TestHeaderMarksTheCurrentPage(t *testing.T) {
+	h := setup(t, true)
+	list := get(h, jkl, "/").Body.String()
+	if !strings.Contains(list, `<a href="/" aria-current="page">Jäsenet</a>`) {
+		t.Error("the member list should mark Members as the current page")
+	}
+	if strings.Contains(list, `<a href="/access" aria-current`) {
+		t.Error("only the current page should be marked")
+	}
+	// A member's page is part of the member list.
+	if member := get(h, jkl, "/members/1").Body.String(); !strings.Contains(member, `<a href="/" aria-current="true">Jäsenet</a>`) {
+		t.Error("a member's page should mark Members as the section it is in")
+	}
+}
+
 func TestMemberPageAndAPIAgree(t *testing.T) {
 	h := setup(t, true)
 	page := get(h, jkl, "/members/1")
