@@ -6,12 +6,11 @@ output "server_ipv4" {
 # README.md says which GitHub environment variable or secret each of these
 # goes in.
 
-output "deploy_host" {
-  value = upcloud_server.kilta.network_interface[0].ip_address
-}
-
+# Pinned under a fixed name rather than the IP address, which changes when
+# the server is replaced. The Deploy workflow connects with
+# HostKeyAlias=kilta-server and looks the address up from UpCloud.
 output "deploy_known_hosts" {
-  value = "${upcloud_server.kilta.network_interface[0].ip_address} ${trimspace(tls_private_key.host.public_key_openssh)}"
+  value = "kilta-server ${trimspace(tls_private_key.host.public_key_openssh)}"
 }
 
 output "deploy_ssh_private_key" {

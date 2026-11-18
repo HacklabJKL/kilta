@@ -29,7 +29,6 @@ jobs:
     environment: kilta-prod
     env:
       SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
-      DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,6 +36,24 @@ jobs:
 
       - name: Build
         run: docker build --tag "kilta:$SHA" .
+
+      # The address changes whenever the server is replaced, so ask UpCloud
+      # rather than keeping it in a variable that could go stale. The server
+      # is the one titled "kilta" (see deploy/upcloud/server.tf).
+      - name: Find the server
+        env:
+          UPCLOUD_TOKEN: ${{ secrets.UPCLOUD_TOKEN }}
+        run: |
+          api=https://api.upcloud.com/1.3
+          get() { curl -fsS --retry 3 -H "Authorization: Bearer $UPCLOUD_TOKEN" "$api/$1"; }
+          uuid=$(get server | jq -er '
+            [.. | objects | select(.title? == "kilta") | .uuid] | unique
+            | if length == 1 then .[0] else error("expected one server titled kilta, found \(length)") end')
+          ip=$(get "server/$uuid" | jq -er '
+            [.. | objects | select(.family? == "IPv4" and .access? == "public") | .address] | unique
+            | if length == 1 then .[0] else error("expected one public IPv4 address, found \(length)") end')
+          echo "Deploying to $ip"
+          echo "DEPLOY_HOST=$ip" >>"$GITHUB_ENV"
 
       - name: Set up SSH
         env:
@@ -47,9 +64,12 @@ jobs:
           printf '%s\n' "$DEPLOY_SSH_KEY" >~/.ssh/deploy
           chmod 600 ~/.ssh/deploy
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" >~/.ssh/known_hosts
+          # The host key is pinned under kilta-server, not the address, and
+          # survives the server being replaced (see deploy/upcloud/outputs.tf).
           cat >~/.ssh/config <<EOF
           Host kilta
             HostName $DEPLOY_HOST
+            HostKeyAlias kilta-server
             User deploy
             IdentityFile ~/.ssh/deploy
             IdentitiesOnly yes

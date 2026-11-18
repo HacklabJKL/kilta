@@ -20,6 +20,10 @@ package_upgrade: true
 packages:
   - caddy
   - curl
+  # Since Debian 13, docker.io is only the daemon. The `docker` command is in
+  # docker-cli, which docker.io merely recommends, and cloud-init does not
+  # install recommended packages.
+  - docker-cli
   - docker.io
   - unattended-upgrades
 

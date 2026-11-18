@@ -23,7 +23,7 @@ OpenTofu describes all of it in this directory. Two workflows drive it:
 | Thing | Where | If it goes |
 |---|---|---|
 | Databases | data disk `kilta-data`, plus the `kilta-litestream` bucket | Both have `prevent_destroy`, so OpenTofu refuses to delete them. |
-| Server | `upcloud_server.kilta` | Rebuilt from this directory. **Its IPv4 address changes**, so DNS has to follow. |
+| Server | `upcloud_server.kilta` | Rebuilt from this directory. **Its IPv4 address changes**, so DNS has to follow; CI finds the new address by itself. |
 | App configuration | GitHub Actions secrets and variables | Sent again on every deploy. |
 | OpenTofu state | `kilta-tofu-state` bucket, encrypted | Without `STATE_PASSPHRASE` it cannot be read. Keep the passphrase in a password manager too. |
 
@@ -136,8 +136,8 @@ gh secret set --env kilta-prod STATE_PASSPHRASE --body "$TF_VAR_state_passphrase
 gh variable set --env kilta-prod STATE_ENDPOINT --body "$TF_VAR_state_endpoint"
 gh variable set --env kilta-prod OBJECT_STORAGE_SERVICE_UUID --body "$TF_VAR_object_storage_service_uuid"
 
-# Deploy workflow: reaching the server
-gh variable set --env kilta-prod DEPLOY_HOST --body "$(tofu output -raw deploy_host)"
+# Deploy workflow: reaching the server. It looks the address up from UpCloud
+# with UPCLOUD_TOKEN, and pins the host key under the name kilta-server.
 gh variable set --env kilta-prod DEPLOY_KNOWN_HOSTS --body "$(tofu output -raw deploy_known_hosts)"
 tofu output -raw deploy_ssh_private_key | gh secret set --env kilta-prod DEPLOY_SSH_KEY
 
