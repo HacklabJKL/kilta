@@ -104,16 +104,16 @@ the TTL short, around 300 seconds, since a replaced server gets a new
 address. The server has no IPv6 address, so there is no AAAA record. Caddy
 keeps retrying until DNS resolves, then gets its certificates.
 
-### 5. Move the data from Dina
+### 5. Move existing data
 
 Skip this if there is nothing to keep. Otherwise do it **before** the first
 deploy: on an empty disk and an empty bucket, Kilta would start with empty
 databases.
 
-1. Stop changes on Dina, so nothing is written after the copy.
-2. Copy everything under `kilta/` in the Dina bucket to `kilta/` in
+1. Stop changes on the old host, so nothing is written after the copy.
+2. Copy everything under `kilta/` in the old Litestream bucket to `kilta/` in
    `kilta-litestream`. Any S3 tool works, such as `rclone copy` or
-   `aws s3 sync` with `--endpoint-url`. Use the Dina bucket's credentials to
+   `aws s3 sync` with `--endpoint-url`. Use the old bucket's credentials to
    read, and the `tofu` user's credentials from step 1 to write.
 
 On its first start, the server restores the databases from there.
@@ -182,7 +182,7 @@ Either way, give it a long expiry and put renewing it in the calendar.
 Register the new hostnames' redirect URIs on the `kilta` client in Keycloak.
 `kilta lab signin` prints the URIs a hostname needs.
 
-If you copied the data over from Dina in step 5, the lab already exists, and
+If you copied existing data over in step 5, the lab already exists, and
 `KILTA_LAB_HOSTS` only applies when a lab is first created. Kilta has no
 command for adding a hostname to an existing lab yet. Until it has one, an
 admin can add it on the server once Kilta is running:
