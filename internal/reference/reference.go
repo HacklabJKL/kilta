@@ -101,3 +101,35 @@ func Valid(raw string) bool {
 	check, _ := strconv.Atoi(m[1])
 	return rfCheckDigits(m[2]) == check
 }
+
+var digitsRE = regexp.MustCompile(`^\d{4,20}$`)
+
+// invoiceBodyRE is the body of every reference ForInvoice can make.
+var invoiceBodyRE = regexp.MustCompile(`^1\d{9}$`)
+
+// IsInvoiceRange reports whether a reference is in the form ForInvoice makes,
+// for an invoice that exists now or may later. Such a reference must never be
+// a member's, or a payment with it could reach the wrong one.
+func IsInvoiceRange(raw string) bool {
+	m := rfRE.FindStringSubmatch(Normalise(raw))
+	return m != nil && invoiceBodyRE.MatchString(m[2])
+}
+
+// ValidAny reports whether a reference is either a valid RF reference or a
+// valid Finnish domestic one (4 to 20 digits, the last a 7-3-1 check digit),
+// such as the pre-SEPA references older registers handed out.
+func ValidAny(raw string) bool {
+	n := Normalise(raw)
+	if strings.HasPrefix(n, "RF") {
+		return Valid(n)
+	}
+	if !digitsRE.MatchString(n) {
+		return false
+	}
+	weights := [3]int{7, 3, 1}
+	body, total := n[:len(n)-1], 0
+	for i := range len(body) {
+		total += weights[i%3] * int(body[len(body)-1-i]-'0')
+	}
+	return int(n[len(n)-1]-'0') == (10-total%10)%10
+}

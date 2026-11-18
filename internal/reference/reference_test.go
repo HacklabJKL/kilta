@@ -91,3 +91,20 @@ func TestShortReferencesDoNotMatchLongerOnes(t *testing.T) {
 		t.Error("normalised references collide")
 	}
 }
+
+func TestValidAnyTakesRFAndDomesticReferences(t *testing.T) {
+	for ref, want := range map[string]bool{
+		ForMember(42): true,
+		"0000 01232":  true, // domestic, as a bank pads it
+		"45670":       true,
+		"1233":        false, // wrong check digit
+		"123":         false, // too short to be a reference
+		"RF00123":     false,
+		"12a4":        false,
+		"":            false,
+	} {
+		if got := ValidAny(ref); got != want {
+			t.Errorf("ValidAny(%q) = %v, want %v", ref, got, want)
+		}
+	}
+}

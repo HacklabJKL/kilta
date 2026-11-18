@@ -70,6 +70,21 @@ func (q *Queries) AddRecurringCharge(ctx context.Context, arg AddRecurringCharge
 	return id, err
 }
 
+const addReferenceAlias = `-- name: AddReferenceAlias :exec
+INSERT INTO payment_alias (member_id, kind, value, note) VALUES (?, 'reference', ?, ?)
+`
+
+type AddReferenceAliasParams struct {
+	MemberID int64
+	Value    string
+	Note     sql.NullString
+}
+
+func (q *Queries) AddReferenceAlias(ctx context.Context, arg AddReferenceAliasParams) error {
+	_, err := q.db.ExecContext(ctx, addReferenceAlias, arg.MemberID, arg.Value, arg.Note)
+	return err
+}
+
 const allIntervals = `-- name: AllIntervals :many
 SELECT member_id, started_on, ended_on, reason FROM membership_interval
 ORDER BY member_id, started_on
@@ -149,13 +164,15 @@ func (q *Queries) AllRecurringCharges(ctx context.Context) ([]RecurringCharge, e
 }
 
 const createMember = `-- name: CreateMember :one
-INSERT INTO member (first_names, last_name, nick, email, phone, language,
+INSERT INTO member (id, first_names, last_name, nick, email, phone, language,
                     municipality, birth_year, joined_on, notes)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7,
+        ?8, ?9, ?10, ?11)
 RETURNING id
 `
 
 type CreateMemberParams struct {
+	ID           sql.NullInt64
 	FirstNames   sql.NullString
 	LastName     sql.NullString
 	Nick         sql.NullString
@@ -168,8 +185,10 @@ type CreateMemberParams struct {
 	Notes        sql.NullString
 }
 
+// A NULL id lets SQLite pick the next one.
 func (q *Queries) CreateMember(ctx context.Context, arg CreateMemberParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, createMember,
+		arg.ID,
 		arg.FirstNames,
 		arg.LastName,
 		arg.Nick,
@@ -318,6 +337,17 @@ func (q *Queries) MemberByReference(ctx context.Context, reference sql.NullStrin
 	return id, err
 }
 
+const memberIDTaken = `-- name: MemberIDTaken :one
+SELECT EXISTS (SELECT 1 FROM member WHERE id = ?) AS taken
+`
+
+func (q *Queries) MemberIDTaken(ctx context.Context, id int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, memberIDTaken, id)
+	var taken int64
+	err := row.Scan(&taken)
+	return taken, err
+}
+
 const recurringChargesOfMember = `-- name: RecurringChargesOfMember :many
 SELECT id, member_id, name, amount_cents, every_months, starts_on, ends_on, income_account_id, invoiced, note FROM recurring_charge WHERE member_id = ? ORDER BY starts_on, id
 `
@@ -381,6 +411,20 @@ func (q *Queries) ReferenceAliases(ctx context.Context, memberID int64) ([]strin
 		return nil, err
 	}
 	return items, nil
+}
+
+const referenceHolder = `-- name: ReferenceHolder :one
+SELECT CAST(COALESCE((SELECT id FROM member WHERE reference = ?1),
+                     (SELECT member_id FROM payment_alias WHERE kind = 'reference' AND value = ?1),
+                     0) AS INTEGER) AS member_id
+`
+
+// Who holds a reference, as their own or as an alias; 0 if nobody.
+func (q *Queries) ReferenceHolder(ctx context.Context, reference sql.NullString) (int64, error) {
+	row := q.db.QueryRowContext(ctx, referenceHolder, reference)
+	var member_id int64
+	err := row.Scan(&member_id)
+	return member_id, err
 }
 
 const setMemberReference = `-- name: SetMemberReference :exec

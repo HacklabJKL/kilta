@@ -41,6 +41,7 @@ type RecurringCharge struct {
 	EveryMonths int64      `json:"everyMonths" minimum:"1" doc:"1 for monthly, 12 for yearly."`
 	StartsOn    date.Date  `json:"startsOn" format:"date" doc:"The first charge falls on this day, the rest every everyMonths months after it."`
 	EndsOn      *date.Date `json:"endsOn,omitempty" format:"date" doc:"No charge falls after this day."`
+	Note        string     `json:"note,omitempty"`
 }
 
 // StatementLine is one line of a member's account: a debit (a charge) or a
@@ -76,6 +77,7 @@ type MemberDetail struct {
 	Charges   []RecurringCharge `json:"recurringCharges"`
 	Invoices  []Invoice         `json:"invoices"`
 	Statement []StatementLine   `json:"statement" doc:"The member's account, oldest first."`
+	MemberDetailMore
 	// Door access
 	Credentials  []Credential      `json:"credentials"`
 	Capabilities []CapabilityGrant `json:"capabilities"`
@@ -101,6 +103,7 @@ func Register(api huma.API) {
 		Tags:        []string{"Members"},
 	}, getMember)
 
+	registerChanges(api)
 	registerAccess(api)
 }
 
@@ -155,19 +158,25 @@ func getMember(ctx context.Context, in *getMemberInput) (*getMemberOutput, error
 	if v := auth.FromContext(ctx); !v.MaySee(in.ID) {
 		return nil, denied(v)
 	}
+	return memberDetail(ctx, in.ID)
+}
+
+// memberDetail reads a member in full, as GET /api/members/{id} and every
+// write answer.
+func memberDetail(ctx context.Context, id int64) (*getMemberOutput, error) {
 	l := lab.FromContext(ctx)
-	m, err := l.Q.GetMember(ctx, in.ID)
+	m, err := l.Q.GetMember(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, huma.Error404NotFound("no such member")
 	}
 	if err != nil {
 		return nil, err
 	}
-	intervals, err := labdb.Intervals(ctx, l.Q, in.ID)
+	intervals, err := labdb.Intervals(ctx, l.Q, id)
 	if err != nil {
 		return nil, err
 	}
-	account, err := labdb.LoadMemberAccount(ctx, l.Q, in.ID)
+	account, err := labdb.LoadMemberAccount(ctx, l.Q, id)
 	if err != nil {
 		return nil, err
 	}
@@ -200,7 +209,7 @@ func getMember(ctx context.Context, in *getMemberInput) (*getMemberOutput, error
 			TotalCents: int64(inv.TotalCents), OpenCents: int64(inv.Open),
 		}
 	}
-	recurring, err := l.Q.RecurringChargesOfMember(ctx, in.ID)
+	recurring, err := l.Q.RecurringChargesOfMember(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -208,11 +217,14 @@ func getMember(ctx context.Context, in *getMemberInput) (*getMemberOutput, error
 	for i, r := range recurring {
 		d.Charges[i] = RecurringCharge{
 			ID: r.ID, Name: r.Name, AmountCents: int64(r.AmountCents), EveryMonths: r.EveryMonths,
-			StartsOn: r.StartsOn, EndsOn: r.EndsOn,
+			StartsOn: r.StartsOn, EndsOn: r.EndsOn, Note: r.Note.String,
 		}
 	}
 	d.MonthlyFeeCents = int64(membership.MonthlyFee(labdb.Recurring(recurring), l.Today()))
-	if d.Credentials, d.Capabilities, err = memberAccess(ctx, l.Q, in.ID); err != nil {
+	if d.MemberDetailMore, err = moreDetail(ctx, l, m, intervals); err != nil {
+		return nil, err
+	}
+	if d.Credentials, d.Capabilities, err = memberAccess(ctx, l.Q, id); err != nil {
 		return nil, err
 	}
 	return &getMemberOutput{ETag: `"` + strconv.FormatInt(m.Version, 10) + `"`, Body: d}, nil

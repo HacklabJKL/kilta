@@ -8,12 +8,17 @@ UPDATE invoice SET reference = ? WHERE id = ?;
 SELECT * FROM invoice WHERE reference = ?;
 
 -- name: InvoicesOfMember :many
--- Each invoice with what it was for (its receivable debits). What is still
--- open depends on which payments settle it, which labdb.MemberAccount works
--- out.
+-- Each invoice with what it was for: its receivable debits, less any of them
+-- reversed. A reversal swaps debits and credits and keeps the invoice, so a
+-- reversed payment's debit reopens the invoice without adding to its total,
+-- and a reversed charge's credit takes from it. What is still open depends on
+-- which payments settle it, which labdb.MemberAccount works out.
 SELECT i.id, i.member_id, i.issued_on, i.due_on, i.reference,
-       CAST(COALESCE(SUM(l.debit_cents), 0) AS CENTS_INTEGER) AS total_cents
-FROM invoice i LEFT JOIN journal_line l ON l.invoice_id = i.id
+       CAST(COALESCE(SUM(CASE WHEN e.reverses_id IS NULL THEN l.debit_cents ELSE -l.credit_cents END), 0)
+            AS CENTS_INTEGER) AS total_cents
+FROM invoice i
+LEFT JOIN journal_line l ON l.invoice_id = i.id
+LEFT JOIN journal_entry e ON e.id = l.entry_id
 WHERE i.member_id = ?
 GROUP BY i.id
 ORDER BY i.issued_on, i.id;

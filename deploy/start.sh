@@ -33,6 +33,7 @@
 #   KILTA_DIRECTORY_ADMIN_ROLES
 #     (realm-management:realm-admin),
 #   KILTA_DIRECTORY_INVITE_LIFESPAN (168h)     its account administration
+#   KILTA_ACCRUE=1 (optional)                  post recurring charges daily
 #   KILTA_DOOR_ROLES (optional)                provider roles, space-separated, that may
 #                                              check door access; when unset, kept as is
 #                                              (a new lab starts with `door`)
@@ -124,4 +125,8 @@ if [ -n "${KILTA_LAB_SLUG:-}" ] && [ -n "${KILTA_DOOR_ROLES+set}" ]; then
 fi
 
 kilta lab list
-exec litestream replicate -config "$config" -exec "kilta serve -addr :${PORT:-8080}"
+accrue=""
+if [ "${KILTA_ACCRUE:-}" = 1 ]; then
+	accrue=" -accrue"
+fi
+exec litestream replicate -config "$config" -exec "kilta serve -addr :${PORT:-8080}$accrue"

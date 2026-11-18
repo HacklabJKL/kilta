@@ -33,13 +33,6 @@ func (e *VersionConflictError) Error() string {
 	return fmt.Sprintf("the member has changed since you read it (now version %d)", e.Version)
 }
 
-// Change says who is changing a member, and optionally on which version.
-type Change struct {
-	Actor string
-	// The version the caller read; zero to change whatever the version is.
-	IfVersion int64
-}
-
 // memberWrite runs one change to one member in a transaction: the version
 // check, the change, the version bump and the member_change row. change
 // returns the detail to record and whether anything changed; when nothing

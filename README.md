@@ -56,6 +56,26 @@ their lines on the member receivables account.
   is left is credit for later. Paying an invoice that credit had already
   covered just moves that credit on, so nothing is lost or counted twice.
 
+Posting the recurring charges that have fallen due is **accrual**. It never
+looks at when it last ran: it works out every period that should have been
+charged and posts the ones that are missing, so it can run any number of
+times. `kilta accrue [-dry] SLUG` runs it by hand, `POST /api/accrue` from a
+script, and `kilta serve -accrue` at start and then on each lab's new day. On
+Dina, where there is no shell or cron, set `KILTA_ACCRUE=1` to turn that on;
+it is off by default so that charging a lab's real members starts when someone
+decides it should.
+
+### Changing members
+
+The board adds members and applicants, edits their details, changes their
+status (join, pause, resume, resign), sets fees, records payments and
+adjustments, and reverses entries: on the member pages, or through the API.
+Every change is recorded in `member_change` with who made it and shown as the
+member's history. Changes to details, status and fees raise the member's
+`version`; a form or an API call that sends the version it read
+(`If-Match: "4"`) is refused with nothing changed if someone else got there
+first. Ledger entries only append, so they neither check nor raise it.
+
 Kilta keeps the member-related books, not a lab's whole accounting: no VAT,
 no closing of financial years. The journal is meant to be exported to the
 lab's own bookkeeping.
@@ -235,7 +255,7 @@ zone), never the server's.
 
 | Path | What |
 |---|---|
-| `cmd/kilta` | The command: `serve`, `lab add`, `lab signin`, `lab door-roles`, `lab directory`, `lab list`, `link`, `grant`, `seed` |
+| `cmd/kilta` | The command: `serve`, `lab add`, `lab signin`, `lab door-roles`, `lab directory`, `lab list`, `link`, `grant`, `seed`, `accrue` |
 | `internal/money`, `date`, `timestamp`, `reference`, `membership`, `sshkey`, `access` | Domain rules and value types, no I/O |
 | `internal/db` | Opening and migrating databases; `controldb` and `labdb` hold the SQL and sqlc output |
 | `internal/lab` | Finding the lab for a request |

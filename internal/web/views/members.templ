@@ -32,6 +32,7 @@ type MemberSummary struct {
 
 templ MembersPage(rows []MemberRow, sum MemberSummary) {
 	@Layout(i18n.T(ctx).Members) {
+		<p><a href="/members/new">+ { i18n.T(ctx).AddMember }</a></p>
 		@Stats(
 			Stat{Label: i18n.T(ctx).Members, Value: strconv.Itoa(sum.Count)},
 			Stat{Label: i18n.T(ctx).FeesPerMonth, Value: i18n.Money(ctx, sum.Monthly)},

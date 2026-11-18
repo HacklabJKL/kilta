@@ -26,6 +26,10 @@ type Payment struct {
 	// Whose payment it is, when a person already knows (cash at the lab).
 	// Zero to match by reference.
 	MemberID int64
+	// The invoice it pays, when a person already knows. It must be the
+	// member's. Zero to go by the reference: an invoice's own reference
+	// credits that invoice even when MemberID is set, if it is theirs.
+	InvoiceID int64
 	// The asset account the money arrived in; the bank account if zero.
 	AccountID   int64
 	Description string
@@ -46,31 +50,55 @@ type PaymentResult struct {
 // member's reference, current or from before, credits the member's account;
 // anything else goes to the suspense account until a person matches it.
 func RecordPayment(ctx context.Context, db *sql.DB, p Payment) (PaymentResult, error) {
-	if p.Amount <= 0 {
-		return PaymentResult{}, fmt.Errorf("a payment must be positive, got %s", p.Amount)
-	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return PaymentResult{}, err
 	}
 	defer tx.Rollback()
-	q := New(tx)
+	res, err := recordPayment(ctx, New(tx), p)
+	if err != nil {
+		return PaymentResult{}, err
+	}
+	return res, tx.Commit()
+}
+
+func recordPayment(ctx context.Context, q *Queries, p Payment) (PaymentResult, error) {
+	if p.Amount <= 0 {
+		return PaymentResult{}, fmt.Errorf("a payment must be positive, got %s", p.Amount)
+	}
 	accounts, err := LoadAccounts(ctx, q)
 	if err != nil {
 		return PaymentResult{}, err
 	}
 
-	res := PaymentResult{MemberID: p.MemberID}
-	if res.MemberID == 0 && p.Reference != "" {
+	res := PaymentResult{MemberID: p.MemberID, InvoiceID: p.InvoiceID}
+	if p.InvoiceID != 0 {
+		inv, err := q.GetInvoice(ctx, p.InvoiceID)
+		if err != nil {
+			return PaymentResult{}, fmt.Errorf("invoice %d: %w", p.InvoiceID, err)
+		}
+		if p.MemberID != 0 && inv.MemberID != p.MemberID {
+			return PaymentResult{}, fmt.Errorf("invoice %d is not member %d's", p.InvoiceID, p.MemberID)
+		}
+		res.MemberID = inv.MemberID
+	} else if p.Reference != "" {
 		ref := reference.Normalise(p.Reference)
-		if inv, err := q.InvoiceByReference(ctx, optional(ref)); err == nil {
-			res.MemberID, res.InvoiceID = inv.MemberID, inv.ID
-		} else if !errors.Is(err, sql.ErrNoRows) {
+		inv, err := q.InvoiceByReference(ctx, optional(ref))
+		switch {
+		case err == nil:
+			// When a person said whose payment it is, the reference only
+			// picks one of their own invoices.
+			if res.MemberID == 0 || res.MemberID == inv.MemberID {
+				res.MemberID, res.InvoiceID = inv.MemberID, inv.ID
+			}
+		case !errors.Is(err, sql.ErrNoRows):
 			return PaymentResult{}, err
-		} else if id, err := q.MemberByReference(ctx, optional(ref)); err == nil {
+		case res.MemberID == 0:
+			id, err := q.MemberByReference(ctx, optional(ref))
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return PaymentResult{}, err
+			}
 			res.MemberID = id
-		} else if !errors.Is(err, sql.ErrNoRows) {
-			return PaymentResult{}, err
 		}
 	}
 
@@ -96,7 +124,7 @@ func RecordPayment(ctx context.Context, db *sql.DB, p Payment) (PaymentResult, e
 		return PaymentResult{}, err
 	}
 	res.EntryID, res.Posted = id, posted
-	return res, tx.Commit()
+	return res, nil
 }
 
 // creditLines credits a payment: to an invoice up to what it still owes and
