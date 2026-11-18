@@ -80,6 +80,54 @@ var fi = Messages{
 
 	Months: [12]string{"tammikuu", "helmikuu", "maaliskuu", "huhtikuu", "toukokuu", "kesäkuu",
 		"heinäkuu", "elokuu", "syyskuu", "lokakuu", "marraskuu", "joulukuu"},
+
+	// Door access
+	DoorAccess:    "Kulkuoikeus",
+	Credentials:   "Tunnisteet",
+	NoCredentials: "Ei tunnisteita.",
+	CredentialKind: func(kind string) string {
+		switch kind {
+		case "ssh":
+			return "SSH-avain"
+		case "nfc":
+			return "NFC-tunniste"
+		case "phone":
+			return "Puhelinnumero"
+		case "mxid":
+			return "Matrix-tunnus"
+		}
+		return kind
+	},
+	CredentialValue:    "Tunniste",
+	CredentialLabel:    "Nimi",
+	CredentialState:    "Tila",
+	CredentialActive:   "Käytössä",
+	CredentialInactive: "Poistettu käytöstä",
+	Deactivate:         "Poista käytöstä",
+	AddCredential:      "Lisää tunniste",
+	Capabilities:       "Oikeudet",
+	NoCapabilities:     "Ei oikeuksia.",
+	Capability:         "Oikeus",
+	GrantedOn:          "Alkaen",
+	RevokedOn:          "Päättynyt",
+	Grant:              "Myönnä",
+	Revoke:             "Peru",
+	DoorError: func(code string) string {
+		switch code {
+		case "credential-invalid":
+			return "Tunnistetta ei voitu lukea. SSH-avaimen pitää olla julkinen avain, esimerkiksi ssh-ed25519 AAAA…"
+		case "credential-held":
+			return "Tunniste on jo tällä tai toisella jäsenellä."
+		case "capability-invalid":
+			return "Oikeuden nimi on pieniä kirjaimia ja pisteitä, esimerkiksi door.unlock, ja päivän pitää olla oikea päivä."
+		case "capability-held":
+			return "Jäsenellä on jo tämä oikeus."
+		case "not-found":
+			return "Sitä ei löytynyt. Joku on ehkä muuttanut sitä juuri."
+		}
+		return "Muutosta ei tehty."
+	},
+	NoDoorUnlock: "Ovi ei aukea näillä tunnisteilla: jäsenellä ei ole tänään oikeutta door.unlock. Hallitus myöntää sen erikseen.",
 }
 
 var en = Messages{
@@ -160,4 +208,52 @@ var en = Messages{
 
 	Months: [12]string{"January", "February", "March", "April", "May", "June",
 		"July", "August", "September", "October", "November", "December"},
+
+	// Door access
+	DoorAccess:    "Door access",
+	Credentials:   "Credentials",
+	NoCredentials: "No credentials.",
+	CredentialKind: func(kind string) string {
+		switch kind {
+		case "ssh":
+			return "SSH key"
+		case "nfc":
+			return "NFC tag"
+		case "phone":
+			return "Phone number"
+		case "mxid":
+			return "Matrix ID"
+		}
+		return kind
+	},
+	CredentialValue:    "Credential",
+	CredentialLabel:    "Label",
+	CredentialState:    "State",
+	CredentialActive:   "Active",
+	CredentialInactive: "Deactivated",
+	Deactivate:         "Deactivate",
+	AddCredential:      "Add credential",
+	Capabilities:       "Capabilities",
+	NoCapabilities:     "No capabilities.",
+	Capability:         "Capability",
+	GrantedOn:          "From",
+	RevokedOn:          "Revoked",
+	Grant:              "Grant",
+	Revoke:             "Revoke",
+	DoorError: func(code string) string {
+		switch code {
+		case "credential-invalid":
+			return "That credential could not be read. An SSH key must be a public key, such as ssh-ed25519 AAAA…"
+		case "credential-held":
+			return "This member or another one already has that credential."
+		case "capability-invalid":
+			return "A capability is lower-case words joined by dots, such as door.unlock, and the day must be a real day."
+		case "capability-held":
+			return "The member already has that capability."
+		case "not-found":
+			return "It was not found. Someone may have just changed it."
+		}
+		return "Nothing was changed."
+	},
+	NoDoorUnlock: "These credentials do not open the door: the member does not have door.unlock today. The board grants it separately.",
 }

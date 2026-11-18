@@ -20,3 +20,6 @@ SELECT lab.* FROM lab JOIN lab_host ON lab_host.lab_id = lab.id WHERE lab_host.h
 
 -- name: HostsOfLab :many
 SELECT host FROM lab_host WHERE lab_id = ? ORDER BY host;
+
+-- name: SetDoorRoles :exec
+UPDATE lab SET door_roles = @door_roles WHERE id = @id;

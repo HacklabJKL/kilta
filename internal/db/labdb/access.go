@@ -1,0 +1,262 @@
+package labdb
+
+// Door access: members' credentials and capabilities, and the check a door
+// makes. The rules themselves are in package access; this file reads and
+// writes the rows.
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/HacklabJKL/kilta/internal/access"
+	"github.com/HacklabJKL/kilta/internal/date"
+)
+
+var (
+	// ErrNoMember means the member does not exist.
+	ErrNoMember = errors.New("no such member")
+	// ErrNotFound means the member has no such credential or capability.
+	ErrNotFound = errors.New("not found")
+	// ErrConflict means the change clashes with what is there: a credential
+	// someone already holds, a capability the member already has.
+	ErrConflict = errors.New("conflict")
+)
+
+// VersionConflictError means the member changed since the version the
+// caller read, so nothing was changed.
+type VersionConflictError struct{ Version int64 }
+
+func (e *VersionConflictError) Error() string {
+	return fmt.Sprintf("the member has changed since you read it (now version %d)", e.Version)
+}
+
+// Change says who is changing a member, and optionally on which version.
+type Change struct {
+	Actor string
+	// The version the caller read; zero to change whatever the version is.
+	IfVersion int64
+}
+
+// memberWrite runs one change to one member in a transaction: the version
+// check, the change, the version bump and the member_change row. change
+// returns the detail to record and whether anything changed; when nothing
+// did, the version is left alone and nothing is recorded.
+func memberWrite(ctx context.Context, db *sql.DB, memberID int64, ch Change, action string,
+	change func(q *Queries) (detail any, changed bool, err error)) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	q := New(tx)
+	version, err := q.MemberVersion(ctx, memberID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNoMember
+	}
+	if err != nil {
+		return err
+	}
+	if ch.IfVersion != 0 && ch.IfVersion != version {
+		return &VersionConflictError{Version: version}
+	}
+	detail, changed, err := change(q)
+	if err != nil {
+		return err
+	}
+	if !changed {
+		return tx.Commit()
+	}
+	if _, err := q.BumpMemberVersion(ctx, memberID); err != nil {
+		return err
+	}
+	b, err := json.Marshal(detail)
+	if err != nil {
+		return err
+	}
+	if err := q.RecordMemberChange(ctx, RecordMemberChangeParams{
+		Actor: ch.Actor, MemberID: memberID, Action: action, Detail: sql.NullString{String: string(b), Valid: true},
+	}); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// NewCredential is a credential to give a member, as someone typed or pasted
+// it.
+type NewCredential struct {
+	Kind  string
+	Value string
+	// Empty for none; for an SSH key, the key's comment then serves.
+	Label string
+}
+
+// AddCredential gives a member a credential. An SSH key is stored without
+// its comment. A credential another member holds is refused, active or not;
+// one the member had before and lost is made active again.
+//
+// A credential grants nothing by itself. door.unlock is a privilege the
+// board grants members one by one (GrantCapability), so a member with a key
+// but without it cannot get in.
+func AddCredential(ctx context.Context, db *sql.DB, memberID int64, c NewCredential, ch Change) error {
+	value, comment, err := access.Credential(c.Kind, c.Value)
+	if err != nil {
+		return err
+	}
+	label := c.Label
+	if label == "" {
+		label = comment
+	}
+	return memberWrite(ctx, db, memberID, ch, "add_credential", func(q *Queries) (any, bool, error) {
+		detail := map[string]any{"kind": c.Kind, "value": value, "label": optional(label)}
+		held, err := q.CredentialByValue(ctx, CredentialByValueParams{Kind: c.Kind, Value: value})
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			if _, err := q.AddCredential(ctx, AddCredentialParams{
+				MemberID: memberID, Kind: c.Kind, Value: value, Label: optional(label),
+			}); err != nil {
+				return nil, false, err
+			}
+		case err != nil:
+			return nil, false, err
+		case held.MemberID != memberID:
+			state := ""
+			if held.Active == 0 {
+				state = ", deactivated"
+			}
+			return nil, false, fmt.Errorf("%w: this credential belongs to member %d%s", ErrConflict, held.MemberID, state)
+		case held.Active == 1:
+			return nil, false, fmt.Errorf("%w: the member already has this credential", ErrConflict)
+		default:
+			if label == "" {
+				label = held.Label.String
+			}
+			if err := q.SetCredentialActive(ctx, SetCredentialActiveParams{
+				Active: 1, Label: optional(label), ID: held.ID,
+			}); err != nil {
+				return nil, false, err
+			}
+			detail["reactivated"] = held.ID
+		}
+		return detail, true, nil
+	})
+}
+
+// DeactivateCredential stops a credential working. It is kept, so the member
+// change log can still name it and it can be made active again. Their
+// capabilities stay: a member with no active credential cannot open the door
+// anyway.
+func DeactivateCredential(ctx context.Context, db *sql.DB, memberID, credentialID int64, ch Change) error {
+	return memberWrite(ctx, db, memberID, ch, "deactivate_credential", func(q *Queries) (any, bool, error) {
+		creds, err := q.CredentialsOfMember(ctx, memberID)
+		if err != nil {
+			return nil, false, err
+		}
+		for _, c := range creds {
+			if c.ID != credentialID {
+				continue
+			}
+			if c.Active == 0 {
+				return nil, false, nil
+			}
+			if err := q.SetCredentialActive(ctx, SetCredentialActiveParams{Active: 0, Label: c.Label, ID: c.ID}); err != nil {
+				return nil, false, err
+			}
+			return map[string]any{"id": c.ID, "kind": c.Kind, "value": c.Value, "label": c.Label.String}, true, nil
+		}
+		return nil, false, fmt.Errorf("%w: member %d has no credential %d", ErrNotFound, memberID, credentialID)
+	})
+}
+
+// GrantCapability gives a member a capability from day on. A member who
+// already holds it, or holds it from a later day, is refused: revoke first.
+func GrantCapability(ctx context.Context, db *sql.DB, memberID int64, capability string, on date.Date, ch Change) error {
+	if err := access.Capability(capability); err != nil {
+		return err
+	}
+	return memberWrite(ctx, db, memberID, ch, "grant_capability", func(q *Queries) (any, bool, error) {
+		granted, err := grantIfMissing(ctx, q, memberID, capability, on)
+		if err != nil {
+			return nil, false, err
+		}
+		if !granted {
+			return nil, false, fmt.Errorf("%w: the member already has %s", ErrConflict, capability)
+		}
+		return map[string]any{"capability": capability, "grantedOn": on}, true, nil
+	})
+}
+
+// RevokeCapability ends a member's capability from day on: it is no longer
+// in force that day. The grant is kept, with the day it was revoked. A grant
+// that would only have started after on is revoked from the day it starts,
+// so it is never in force.
+func RevokeCapability(ctx context.Context, db *sql.DB, memberID int64, capability string, on date.Date, ch Change) error {
+	return memberWrite(ctx, db, memberID, ch, "revoke_capability", func(q *Queries) (any, bool, error) {
+		grants, err := q.CapabilitiesOfMember(ctx, memberID)
+		if err != nil {
+			return nil, false, err
+		}
+		revoked := false
+		for _, g := range grants {
+			if g.Capability != capability || !grant(g).Open(on) {
+				continue
+			}
+			from := max(on, g.GrantedOn)
+			if err := q.RevokeCapability(ctx, RevokeCapabilityParams{RevokedOn: &from, ID: g.ID}); err != nil {
+				return nil, false, err
+			}
+			revoked = true
+		}
+		if !revoked {
+			return nil, false, fmt.Errorf("%w: the member does not have %s", ErrNotFound, capability)
+		}
+		return map[string]any{"capability": capability, "revokedOn": on}, true, nil
+	})
+}
+
+// grantIfMissing grants a capability from day on unless the member already
+// holds it on or after that day. It reports whether it granted it.
+func grantIfMissing(ctx context.Context, q *Queries, memberID int64, capability string, on date.Date) (bool, error) {
+	grants, err := q.CapabilitiesOfMember(ctx, memberID)
+	if err != nil {
+		return false, err
+	}
+	for _, g := range grants {
+		if g.Capability == capability && grant(g).Open(on) {
+			return false, nil
+		}
+	}
+	_, err = q.GrantCapability(ctx, GrantCapabilityParams{MemberID: memberID, Capability: capability, GrantedOn: on})
+	return err == nil, err
+}
+
+// CheckAccess decides whether a credential may use a capability on day d.
+// The value must already be in its stored form (access.Credential).
+func CheckAccess(ctx context.Context, q *Queries, kind, value, capability string, d date.Date) (access.Decision, error) {
+	held, err := q.CredentialByValue(ctx, CredentialByValueParams{Kind: kind, Value: value})
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && held.Active == 0) {
+		return access.Check(nil, capability, d), nil
+	}
+	if err != nil {
+		return access.Decision{}, err
+	}
+	intervals, err := Intervals(ctx, q, held.MemberID)
+	if err != nil {
+		return access.Decision{}, err
+	}
+	rows, err := q.CapabilitiesOfMember(ctx, held.MemberID)
+	if err != nil {
+		return access.Decision{}, err
+	}
+	grants := make([]access.Grant, len(rows))
+	for i, g := range rows {
+		grants[i] = grant(g)
+	}
+	return access.Check(&access.Holder{MemberID: held.MemberID, Intervals: intervals, Grants: grants}, capability, d), nil
+}
+
+func grant(g MemberCapability) access.Grant {
+	return access.Grant{Capability: g.Capability, GrantedOn: g.GrantedOn, RevokedOn: g.RevokedOn}
+}

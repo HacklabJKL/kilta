@@ -101,6 +101,25 @@ does not end up in the shell's history.
 | a linked member | their own page |
 | a board role, or `kilta grant … board` | every member, and the API |
 
+### Door access
+
+Members open the door with **credentials** (an SSH key, an NFC tag, a phone
+number, a Matrix ID), and the door asks whether one may use a **capability**,
+`door.unlock`, today. It may when the credential is active, its holder is a
+member today, and the capability is in force today; balance does not matter.
+A credential grants nothing by itself: `door.unlock` is a privilege the board
+grants to particular members, separately from any fee. The board manages both
+on a member's page or through the API; a member sees their own. A door controller calls `POST /api/access/check` with a token
+carrying one of the lab's door roles (`door` by default), which reaches that
+endpoint and nothing else:
+
+```sh
+kilta lab door-roles jyvaskyla "door"   # KILTA_DOOR_ROLES on Dina
+```
+
+[docs/door-access.md](docs/door-access.md) has the rules, the API and a
+sketch of an SSH door.
+
 ### Dates, timestamps and money
 
 Three column types say what a value is. Declare a column with one, add its
@@ -128,7 +147,7 @@ zone), never the server's.
 | Path | What |
 |---|---|
 | `cmd/kilta` | The command: `serve`, `lab add`, `lab list`, `seed` |
-| `internal/money`, `date`, `timestamp`, `reference`, `membership`, `sshkey` | Domain rules and value types, no I/O |
+| `internal/money`, `date`, `timestamp`, `reference`, `membership`, `sshkey`, `access` | Domain rules and value types, no I/O |
 | `internal/db` | Opening and migrating databases; `controldb` and `labdb` hold the SQL and sqlc output |
 | `internal/lab` | Finding the lab for a request |
 | `internal/auth` | Who is signed in (sign-in itself is not built yet) |
