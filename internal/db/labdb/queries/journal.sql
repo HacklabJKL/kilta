@@ -25,9 +25,9 @@ WHERE r.member_id = ?;
 
 -- name: StatementOfMember :many
 -- A member's lines on the receivables account, oldest first, with what each
--- belongs to so a page can name it.
+-- belongs to so a page can name it, and the entry each one undoes, if any.
 SELECT e.id AS entry_id, e.entry_date, e.description, e.recurring_charge_id, e.period,
-       r.name AS charge_name, r.every_months,
+       e.reverses_id, r.name AS charge_name, r.every_months,
        l.debit_cents, l.credit_cents, l.invoice_id, l.description AS line_description
 FROM journal_line l
 JOIN journal_entry e ON e.id = l.entry_id

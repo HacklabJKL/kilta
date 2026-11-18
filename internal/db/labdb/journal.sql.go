@@ -182,7 +182,7 @@ func (q *Queries) LinesOfEntry(ctx context.Context, entryID int64) ([]JournalLin
 
 const statementOfMember = `-- name: StatementOfMember :many
 SELECT e.id AS entry_id, e.entry_date, e.description, e.recurring_charge_id, e.period,
-       r.name AS charge_name, r.every_months,
+       e.reverses_id, r.name AS charge_name, r.every_months,
        l.debit_cents, l.credit_cents, l.invoice_id, l.description AS line_description
 FROM journal_line l
 JOIN journal_entry e ON e.id = l.entry_id
@@ -198,6 +198,7 @@ type StatementOfMemberRow struct {
 	Description       string
 	RecurringChargeID sql.NullInt64
 	Period            *date.Date
+	ReversesID        sql.NullInt64
 	ChargeName        sql.NullString
 	EveryMonths       sql.NullInt64
 	DebitCents        money.Cents
@@ -207,7 +208,7 @@ type StatementOfMemberRow struct {
 }
 
 // A member's lines on the receivables account, oldest first, with what each
-// belongs to so a page can name it.
+// belongs to so a page can name it, and the entry each one undoes, if any.
 func (q *Queries) StatementOfMember(ctx context.Context, memberID int64) ([]StatementOfMemberRow, error) {
 	rows, err := q.db.QueryContext(ctx, statementOfMember, memberID)
 	if err != nil {
@@ -223,6 +224,7 @@ func (q *Queries) StatementOfMember(ctx context.Context, memberID int64) ([]Stat
 			&i.Description,
 			&i.RecurringChargeID,
 			&i.Period,
+			&i.ReversesID,
 			&i.ChargeName,
 			&i.EveryMonths,
 			&i.DebitCents,

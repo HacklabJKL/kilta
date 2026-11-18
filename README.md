@@ -55,6 +55,9 @@ their lines on the member receivables account.
   everything else pays the oldest open debts first, invoiced or not, and what
   is left is credit for later. Paying an invoice that credit had already
   covered just moves that credit on, so nothing is lost or counted twice.
+  An entry and the entry that reverses it cancel out before anything is
+  allocated or added up, so an undone fee is not "paid" by its reversal and
+  an undone payment is not a new debt.
 
 Posting the recurring charges that have fallen due is **accrual**. It never
 looks at when it last ran: it works out every period that should have been

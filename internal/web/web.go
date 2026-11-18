@@ -231,8 +231,6 @@ func showMember(w http.ResponseWriter, r *http.Request, id int64, page, do, prob
 	for _, e := range account.Lines {
 		amount := e.CreditCents - e.DebitCents
 		view.Balance += amount
-		view.Charged += e.DebitCents
-		view.Paid += e.CreditCents
 		description := e.LineDescription.String
 		if description == "" {
 			description = e.Description
@@ -250,6 +248,7 @@ func showMember(w http.ResponseWriter, r *http.Request, id int64, page, do, prob
 		})
 	}
 	slices.Reverse(view.Ledger)
+	view.Charged, view.Paid = account.Charged, account.Paid
 	for _, inv := range account.Invoices {
 		view.Invoices = append(view.Invoices, views.InvoiceLine{
 			ID: inv.ID, IssuedOn: inv.IssuedOn, DueOn: inv.DueOn, Reference: inv.Reference.String,

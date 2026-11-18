@@ -309,3 +309,49 @@ func TestPostRefusesAnUnbalancedEntry(t *testing.T) {
 		t.Error("an unbalanced entry was posted")
 	}
 }
+
+// An entry and its reversal are left out together: a payment recorded
+// twice and undone is paid once, and an undone fee is neither charged nor
+// settled by anything, so the oldest unpaid fee is still the one shown.
+func TestUndoneEntriesCountForNothing(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	q := labdb.New(conn)
+	id, _ := labdb.AddMember(ctx, conn, jyvaskyla("2025-12-15", 20))
+	if _, err := labdb.Accrue(ctx, conn, id, "2026-04-01", "test"); err != nil {
+		t.Fatal(err)
+	}
+	// January to April: 80 charged. One 20 payment, recorded twice.
+	pay(t, conn, labdb.Payment{Amount: money.Euros(20), MemberID: id, Date: "2026-01-05"})
+	twice := pay(t, conn, labdb.Payment{Amount: money.Euros(20), MemberID: id, Date: "2026-01-05"})
+	if _, err := labdb.ReverseMemberEntry(ctx, q, id, twice.EntryID, "2026-01-06", "Recorded twice", "board"); err != nil {
+		t.Fatal(err)
+	}
+	acc, err := labdb.LoadMemberAccount(ctx, q, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if acc.Balance != money.Euros(-60) || acc.Charged != money.Euros(80) || acc.Paid != money.Euros(20) {
+		t.Errorf("balance %d, charged %d, paid %d; want −60, 80, 20", acc.Balance, acc.Charged, acc.Paid)
+	}
+	if len(acc.Allocated.Open) != 3 || acc.Allocated.Open[0].Date != "2026-02-01" {
+		t.Errorf("open = %+v; want February, March and April", acc.Allocated.Open)
+	}
+	if acc.UndoneBy[twice.EntryID] == 0 {
+		t.Errorf("the payment recorded twice is not marked undone: %v", acc.UndoneBy)
+	}
+
+	// Waiving February: it is no longer charged, and March is now the
+	// oldest unpaid fee, not February settled by the waiver.
+	feb := acc.Allocated.Open[0].EntryID
+	if _, err := labdb.ReverseMemberEntry(ctx, q, id, feb, "2026-04-02", "Away", "board"); err != nil {
+		t.Fatal(err)
+	}
+	acc, _ = labdb.LoadMemberAccount(ctx, q, id)
+	if acc.Balance != money.Euros(-40) || acc.Charged != money.Euros(60) || acc.Paid != money.Euros(20) {
+		t.Errorf("after waiving: balance %d, charged %d, paid %d; want −40, 60, 20", acc.Balance, acc.Charged, acc.Paid)
+	}
+	if len(acc.Allocated.Open) != 2 || acc.Allocated.Open[0].Date != "2026-03-01" {
+		t.Errorf("after waiving, open = %+v; want March and April", acc.Allocated.Open)
+	}
+}
