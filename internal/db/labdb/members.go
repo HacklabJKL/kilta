@@ -7,6 +7,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
+	"slices"
 
 	"github.com/HacklabJKL/kilta/internal/date"
 	"github.com/HacklabJKL/kilta/internal/ledger"
@@ -18,6 +20,10 @@ import (
 // NewMember is what it takes to add a member. Only a name is required;
 // which other details a lab asks for is the lab's business.
 type NewMember struct {
+	// The id to keep, for a member brought over from a register whose
+	// references were made from it the same way (see reference.ForMember).
+	// Zero to take the next one.
+	ID           int64
 	FirstNames   string
 	LastName     string
 	Nick         string
@@ -32,6 +38,9 @@ type NewMember struct {
 	// The payment reference, for members brought over from another system
 	// whose standing orders already use one. Empty to make one from the id.
 	Reference string
+	// Older references the member's payments may still carry, kept as
+	// aliases so those payments still find them.
+	ReferenceAliases []string
 	// Recurring charges to start with, such as the membership fee.
 	Charges []NewRecurringCharge
 }
@@ -72,7 +81,30 @@ func addMember(ctx context.Context, q *Queries, m NewMember) (int64, error) {
 	if m.FirstNames == "" && m.LastName == "" {
 		return 0, ErrNoName
 	}
+	if m.ID != 0 {
+		if m.ID < 1 || m.ID > MaxMemberID {
+			return 0, invalid("member id %d is out of range (1 to %d)", m.ID, MaxMemberID)
+		}
+		taken, err := q.MemberIDTaken(ctx, m.ID)
+		if err != nil {
+			return 0, err
+		}
+		if taken != 0 {
+			return 0, fmt.Errorf("%w: member id %d is taken", ErrConflict, m.ID)
+		}
+	}
+	aliases := make([]string, 0, len(m.ReferenceAliases))
+	for _, raw := range m.ReferenceAliases {
+		a := reference.Normalise(raw)
+		if !reference.ValidAny(a) {
+			return 0, invalid("%q is not a valid payment reference", raw)
+		}
+		if !slices.Contains(aliases, a) {
+			aliases = append(aliases, a)
+		}
+	}
 	id, err := q.CreateMember(ctx, CreateMemberParams{
+		ID:           optionalID(m.ID),
 		FirstNames:   optional(m.FirstNames),
 		LastName:     optional(m.LastName),
 		Nick:         optional(m.Nick),
@@ -91,10 +123,25 @@ func addMember(ctx context.Context, q *Queries, m NewMember) (int64, error) {
 	if ref == "" {
 		ref = reference.ForMember(id)
 	}
+	ref = reference.Normalise(ref)
+	if err := claimReference(ctx, q, ref, id); err != nil {
+		return 0, err
+	}
 	if err := q.SetMemberReference(ctx, SetMemberReferenceParams{
-		Reference: optional(reference.Normalise(ref)), ID: id,
+		Reference: optional(ref), ID: id,
 	}); err != nil {
 		return 0, err
+	}
+	for _, a := range aliases {
+		if a == ref {
+			continue
+		}
+		if err := claimReference(ctx, q, a, id); err != nil {
+			return 0, err
+		}
+		if err := q.AddReferenceAlias(ctx, AddReferenceAliasParams{MemberID: id, Value: a}); err != nil {
+			return 0, err
+		}
 	}
 	if m.JoinedOn != nil {
 		if err := q.AddInterval(ctx, AddIntervalParams{
@@ -115,6 +162,23 @@ func addMember(ctx context.Context, q *Queries, m NewMember) (int64, error) {
 		}
 	}
 	return id, nil
+}
+
+// MaxMemberID is the highest member id a reference can be made from without
+// looking like an invoice's (see reference.ForInvoice).
+const MaxMemberID = 99_989_999
+
+// claimReference refuses a reference someone other than memberID already
+// has, as their own or as an alias, so a payment never finds two members.
+func claimReference(ctx context.Context, q *Queries, ref string, memberID int64) error {
+	holder, err := q.ReferenceHolder(ctx, optional(ref))
+	if err != nil {
+		return err
+	}
+	if holder != 0 && holder != memberID {
+		return fmt.Errorf("%w: reference %s belongs to member %d", ErrConflict, ref, holder)
+	}
+	return nil
 }
 
 // AddRecurringCharge starts charging a member for something on a schedule.

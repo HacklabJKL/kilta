@@ -214,6 +214,8 @@ func writeError(err error) error {
 			http.Header{"ETag": {etag(conflict.Version)}})
 	case errors.Is(err, labdb.ErrNoMember):
 		return huma.Error404NotFound("no such member")
+	case errors.Is(err, labdb.ErrConflict):
+		return huma.Error409Conflict(strings.TrimPrefix(err.Error(), labdb.ErrConflict.Error()+": "))
 	}
 	return err
 }
@@ -249,18 +251,20 @@ type NewFee struct {
 
 type createMemberInput struct {
 	Body struct {
-		FirstNames   string     `json:"firstNames,omitempty" doc:"A member needs first names, a last name, or both."`
-		LastName     string     `json:"lastName,omitempty"`
-		Nick         string     `json:"nick,omitempty"`
-		Email        string     `json:"email,omitempty"`
-		Phone        string     `json:"phone,omitempty"`
-		Language     string     `json:"language,omitempty" enum:"fi,en" doc:"Default the lab's language."`
-		Municipality string     `json:"municipality,omitempty"`
-		BirthYear    int64      `json:"birthYear,omitempty" minimum:"1900" maximum:"2100"`
-		Notes        string     `json:"notes,omitempty"`
-		Status       string     `json:"status,omitempty" enum:"active,applicant" default:"active"`
-		JoinedOn     *date.Date `json:"joinedOn,omitempty" format:"date" doc:"Default today. Not for an applicant."`
-		Fee          *NewFee    `json:"fee,omitempty" doc:"Without one, the member is not charged until a fee is set."`
+		ID               int64      `json:"id,omitempty" minimum:"1" maximum:"99989999" doc:"Keep this id, for a member brought over from another register: their payment reference is made from it, so standing orders keep working. 409 if taken. Default the next free id."`
+		ReferenceAliases []string   `json:"referenceAliases,omitempty" maxItems:"10" doc:"Older references their payments may still carry (RF or Finnish domestic, check digits valid). 409 if another member has one."`
+		FirstNames       string     `json:"firstNames,omitempty" doc:"A member needs first names, a last name, or both."`
+		LastName         string     `json:"lastName,omitempty"`
+		Nick             string     `json:"nick,omitempty"`
+		Email            string     `json:"email,omitempty"`
+		Phone            string     `json:"phone,omitempty"`
+		Language         string     `json:"language,omitempty" enum:"fi,en" doc:"Default the lab's language."`
+		Municipality     string     `json:"municipality,omitempty"`
+		BirthYear        int64      `json:"birthYear,omitempty" minimum:"1900" maximum:"2100"`
+		Notes            string     `json:"notes,omitempty"`
+		Status           string     `json:"status,omitempty" enum:"active,applicant" default:"active"`
+		JoinedOn         *date.Date `json:"joinedOn,omitempty" format:"date" doc:"Default today. Not for an applicant."`
+		Fee              *NewFee    `json:"fee,omitempty" doc:"Without one, the member is not charged until a fee is set."`
 	}
 }
 
@@ -280,7 +284,7 @@ func createMember(ctx context.Context, in *createMemberInput) (*memberWritten, e
 		FirstNames: strings.TrimSpace(b.FirstNames), LastName: strings.TrimSpace(b.LastName),
 		Nick: strings.TrimSpace(b.Nick), Email: strings.TrimSpace(b.Email), Phone: strings.TrimSpace(b.Phone),
 		Language: b.Language, Municipality: strings.TrimSpace(b.Municipality), BirthYear: b.BirthYear,
-		Notes: strings.TrimSpace(b.Notes),
+		Notes: strings.TrimSpace(b.Notes), ID: b.ID, ReferenceAliases: b.ReferenceAliases,
 	}
 	feeFrom := l.Today()
 	if b.Status == string(membership.Applicant) {

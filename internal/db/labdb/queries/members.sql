@@ -1,8 +1,22 @@
 -- name: CreateMember :one
-INSERT INTO member (first_names, last_name, nick, email, phone, language,
+-- A NULL id lets SQLite pick the next one.
+INSERT INTO member (id, first_names, last_name, nick, email, phone, language,
                     municipality, birth_year, joined_on, notes)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (sqlc.narg('id'), @first_names, @last_name, @nick, @email, @phone, @language,
+        @municipality, @birth_year, @joined_on, @notes)
 RETURNING id;
+
+-- name: MemberIDTaken :one
+SELECT EXISTS (SELECT 1 FROM member WHERE id = ?) AS taken;
+
+-- name: ReferenceHolder :one
+-- Who holds a reference, as their own or as an alias; 0 if nobody.
+SELECT CAST(COALESCE((SELECT id FROM member WHERE reference = @reference),
+                     (SELECT member_id FROM payment_alias WHERE kind = 'reference' AND value = @reference),
+                     0) AS INTEGER) AS member_id;
+
+-- name: AddReferenceAlias :exec
+INSERT INTO payment_alias (member_id, kind, value, note) VALUES (?, 'reference', ?, ?);
 
 -- name: SetMemberReference :exec
 UPDATE member SET reference = ? WHERE id = ?;

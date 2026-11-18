@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/HacklabJKL/kilta/internal/reference"
 )
 
 func send(h http.Handler, method, host, path, body string, headers ...string) *httptest.ResponseRecorder {
@@ -362,5 +364,52 @@ func TestWritesNeedTheBoard(t *testing.T) {
 	history, _ := world.jkl.Q.MemberHistory(t.Context(), 1)
 	if len(history) != 1 || !strings.Contains(history[0].Actor, "hallitus-1") {
 		t.Errorf("history = %+v", history)
+	}
+}
+
+func TestAMemberBroughtOverKeepsTheirIDAndOldReferences(t *testing.T) {
+	h := setup(t, true)
+	rec := send(h, "POST", jkl, "/api/members",
+		`{"id":42,"lastName":"Vanha","joinedOn":"2019-05-02","referenceAliases":["0000 01232","RF57100023"]}`)
+	expect(t, rec, http.StatusCreated)
+	m := decode[memberJSON](t, rec)
+	if m.ID != 42 || m.Reference != reference.ForMember(42) {
+		t.Fatalf("created %+v", m)
+	}
+	var detail struct {
+		ReferenceAliases []string `json:"referenceAliases"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &detail)
+	if strings.Join(detail.ReferenceAliases, ",") != "1232,RF57100023" {
+		t.Errorf("aliases = %v", detail.ReferenceAliases)
+	}
+	for _, ref := range []string{"1232", reference.ForMember(42)} {
+		rec := get(h, jkl, "/api/references/"+ref)
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"memberId":42`) {
+			t.Errorf("reference %s: %d %s", ref, rec.Code, rec.Body)
+		}
+	}
+	// The next member without an id gets the next free one.
+	if m := decode[memberJSON](t, send(h, "POST", jkl, "/api/members", `{"lastName":"Uusi"}`)); m.ID != 43 {
+		t.Errorf("next id %d", m.ID)
+	}
+
+	for _, c := range []struct {
+		body string
+		want int
+	}{
+		{`{"id":1,"lastName":"Toinen"}`, 409},                                    // member 1 exists
+		{`{"id":50,"lastName":"Toinen","referenceAliases":["1232"]}`, 409},       // member 42's alias
+		{`{"id":51,"lastName":"Toinen","referenceAliases":["RF57100023"]}`, 409}, // also member 42's
+		{`{"id":52,"lastName":"Toinen","referenceAliases":["1233"]}`, 422},       // bad check digit
+		{`{"id":53,"lastName":"Toinen","referenceAliases":["RF00123"]}`, 422},    // bad RF checksum
+	} {
+		if rec := send(h, "POST", jkl, "/api/members", c.body); rec.Code != c.want {
+			t.Errorf("%s: %d %s", c.body, rec.Code, rec.Body)
+		}
+	}
+	// A refused create leaves nothing behind.
+	if rec := get(h, jkl, "/api/members/50"); rec.Code != 404 {
+		t.Errorf("member 50 after a refused create: %d", rec.Code)
 	}
 }
