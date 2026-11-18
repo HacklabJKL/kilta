@@ -36,6 +36,7 @@ func Register(mux *http.ServeMux, a *auth.Auth) {
 	mux.HandleFunc("GET /{$}", home)
 	mux.HandleFunc("GET /members/{id}", memberPage)
 	mux.HandleFunc("POST /lang", setLanguage)
+	registerAccess(mux)
 
 	a.Pages = auth.Pages{
 		Expired: func(w http.ResponseWriter, r *http.Request) {
@@ -220,6 +221,10 @@ func memberPage(w http.ResponseWriter, r *http.Request) {
 			ID: inv.ID, IssuedOn: inv.IssuedOn, DueOn: inv.DueOn, Reference: inv.Reference.String,
 			Total: inv.TotalCents, Open: inv.Open,
 		})
+	}
+	if view.Door, err = doorAccess(r, id); err != nil {
+		serverError(w, r, err)
+		return
 	}
 	render(w, r, views.MemberPage(view))
 }

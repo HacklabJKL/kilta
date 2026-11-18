@@ -23,6 +23,7 @@ type Lab struct {
 	BoardRoles       string
 	ApiClients       string
 	CreatedAt        timestamp.Time
+	DoorRoles        string
 }
 
 type LabHost struct {

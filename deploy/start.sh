@@ -8,7 +8,8 @@
 #   3. Add the lab named in KILTA_LAB_SLUG if it does not exist yet. This is
 #      how the first lab is made, since the container has no shell to run
 #      `kilta lab add` in.
-#   4. If KILTA_OIDC_ISSUER is set, (re)apply that lab's sign-in settings.
+#   4. If KILTA_OIDC_ISSUER is set, (re)apply that lab's sign-in settings,
+#      and if KILTA_DOOR_ROLES is set, its door roles.
 #   5. Run the server under Litestream, which streams every database to the
 #      bucket until the server exits.
 #
@@ -23,6 +24,9 @@
 #   KILTA_OIDC_ISSUER, KILTA_OIDC_CLIENT_ID,
 #   KILTA_OIDC_CLIENT_SECRET,
 #   KILTA_OIDC_API_CLIENTS (optional)          the lab's sign-in
+#   KILTA_DOOR_ROLES (optional)                provider roles, space-separated, that may
+#                                              check door access; when unset, kept as is
+#                                              (a new lab starts with `door`)
 #
 # Everything in the bucket lives under kilta/, one folder per database file.
 set -eu
@@ -94,6 +98,10 @@ if [ -n "${KILTA_LAB_SLUG:-}" ] && [ -n "${KILTA_OIDC_ISSUER:-}" ]; then
 	kilta lab signin -api-clients "${KILTA_OIDC_API_CLIENTS:-}" \
 		"$KILTA_LAB_SLUG" "$KILTA_OIDC_ISSUER" "${KILTA_OIDC_CLIENT_ID:?}" </dev/null ||
 		echo "kilta-start: could not apply the sign-in settings; keeping the previous ones" >&2
+fi
+
+if [ -n "${KILTA_LAB_SLUG:-}" ] && [ -n "${KILTA_DOOR_ROLES+set}" ]; then
+	kilta lab door-roles "$KILTA_LAB_SLUG" "$KILTA_DOOR_ROLES"
 fi
 
 kilta lab list
