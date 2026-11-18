@@ -10,3 +10,5 @@ data/
 .claude/
 dev/
 .DS_Store
+# OpenTofu config and its local credentials (deploy/upcloud/.env).
+deploy/upcloud/
