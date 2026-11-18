@@ -100,6 +100,95 @@ does not end up in the shell's history.
 | signed in, not linked | a page with the ID to give the board |
 | a linked member | their own page |
 | a board role, or `kilta grant … board` | every member, and the API |
+| a directory admin role | the Access page only (see below) |
+
+### Managing accounts and groups
+
+The **Access** page (`/access`) and the **Single sign-on** section on each
+member's page manage the lab's accounts at its Keycloak realm, so nobody has
+to use the Keycloak console for routine work. Groups are what a lab's other
+services read to know what kind of user someone is; Kilta is a more
+convenient and safer way to change them, not a replacement for them.
+
+- **Invite.** Creates the Keycloak user with no password and has Keycloak
+  email them a link to set one and verify their address
+  (`execute-actions-email`). Inviting from a member's page also links the new
+  account to that member. **Resend** sends the link again, but only to an
+  account in one of the lab's groups or linked to one of its members.
+- **Groups.** Add or remove people from the lab's member groups and board
+  groups. Every other group is invisible here and never touched, so changes
+  made in the Keycloak console are left alone.
+- **Link and unlink** accounts to members, from the member's page: by
+  choosing a found account or pasting the ID someone sees on their first
+  sign-in. An account with the member's email is offered, but a person still
+  chooses: nothing links on email alone. Unlinking leaves the account and its
+  groups as they are.
+
+Who can do what:
+
+| | member groups | board groups | link to members |
+|---|---|---|---|
+| the board (`board_roles`, or `kilta grant`) | yes | no | yes |
+| a directory administrator (`-admin-roles`) | yes | yes | no, unless also on the board |
+
+A board member cannot add anyone to a board group, themselves included,
+because the board group gives access to every member's finances here. A
+directory administrator who is not on the board sees the Access page and
+nothing else. Every change is written to `directory_change` with the person
+who made it, and the latest are listed at the bottom of the Access page;
+Keycloak's own admin events only show the service account.
+
+Setting it up for a lab, after `kilta lab signin` (the server and realm come
+from the sign-in issuer):
+
+```sh
+kilta lab directory -member-groups /members -board-groups /board \
+  -admin-roles realm-management:realm-admin -invite-lifespan 168h \
+  jyvaskyla kilta-admin
+kilta lab directory -off jyvaskyla      # to turn it off again
+```
+
+The client secret is read from `KILTA_DIRECTORY_CLIENT_SECRET` or asked for.
+Group paths are comma-separated, since a group's name may contain spaces; a
+group in both lists counts as a board group. The command checks that the
+client can sign in and reach the Admin API, and warns about groups the realm
+does not have. Without it, the pages say administration is not set up, and
+everything else works as before. On Dina, `deploy/start.sh` runs it from
+`KILTA_DIRECTORY_CLIENT_ID`, `KILTA_DIRECTORY_CLIENT_SECRET`,
+`KILTA_DIRECTORY_MEMBER_GROUPS`, `KILTA_DIRECTORY_BOARD_GROUPS`,
+`KILTA_DIRECTORY_ADMIN_ROLES` and `KILTA_DIRECTORY_INVITE_LIFESPAN`.
+
+What a lab asks its Keycloak administrators for:
+
+1. A **second confidential client**, such as `kilta-admin`, with **Service
+   accounts** on and every login flow off. It is separate from the sign-in
+   client so its secret can be rotated or revoked on its own.
+2. On its **Service account roles** tab, from the `realm-management` client:
+   `view-users`, `query-users`, `query-groups` and `manage-users`.
+3. On its **Client scopes** tab, **Add client scope** → `kc-admin-api` as
+   **Default**. Since Keycloak 26.8.2 the Admin API only accepts tokens that
+   carry this scope (and the audience it adds); without it every call is a
+   bare `401 Unauthorized`, even with all the roles above. Kilta says so
+   when it happens.
+4. The member and board groups. The board group should carry the lab's board
+   role, so being in it is what makes someone the board here.
+5. **SMTP** under Realm settings → Email, or invitations cannot be sent. The
+   account is still created; use **Resend** once email works.
+6. For a directory admin role such as `realm-management:realm-admin` to be
+   recognised, it must be in the sign-in client's access token. It is when
+   that client has **Full scope allowed** (the default); otherwise add it to
+   the client's dedicated scope, or create a realm role such as `sso-admin`
+   and list that instead.
+
+The caveat worth repeating: **`manage-users` is realm-wide.** The service
+account could edit any user in the realm, including users of other labs and
+other services. The group allowlist is enforced by Kilta before anything is
+sent, which protects against mistakes, not against a leaked client secret or
+a bug here. From Keycloak 26.2 on, fine-grained admin permissions (v2) can
+narrow the service account to members of the listed groups only. That is
+realm configuration, not code, and worth doing.
+
+Group changes reach other services at the person's next sign-in, like roles.
 
 ### Door access
 
@@ -146,11 +235,12 @@ zone), never the server's.
 
 | Path | What |
 |---|---|
-| `cmd/kilta` | The command: `serve`, `lab add`, `lab list`, `seed` |
+| `cmd/kilta` | The command: `serve`, `lab add`, `lab signin`, `lab door-roles`, `lab directory`, `lab list`, `link`, `grant`, `seed` |
 | `internal/money`, `date`, `timestamp`, `reference`, `membership`, `sshkey`, `access` | Domain rules and value types, no I/O |
 | `internal/db` | Opening and migrating databases; `controldb` and `labdb` hold the SQL and sqlc output |
 | `internal/lab` | Finding the lab for a request |
-| `internal/auth` | Who is signed in (sign-in itself is not built yet) |
+| `internal/auth` | Who is signed in |
+| `internal/directory`, `internal/keycloak` | Who may change which groups at the provider, and a small Keycloak Admin API client |
 | `internal/i18n` | Translations and number and date formats |
 | `internal/api` | Huma operations |
 | `internal/web` | Page handlers, templ views and static files |
@@ -193,6 +283,10 @@ Then open <http://jyvaskyla.localhost:8080> and sign in as:
 | `hallitus` / `hallitus` | in the `board` group | every member |
 | `testi` / `testi` | linked to member 1 | their own page |
 | `uusi` / `uusi` | not linked | the page with their ID to give the board |
+| `kcadmin` / `kcadmin` | a realm administrator | the Access page only |
+
+Invitations sent from the Access page are caught by Mailpit, at
+<http://localhost:8025>.
 
 A script can get an access token from the `kilta-cli` client and call the API:
 

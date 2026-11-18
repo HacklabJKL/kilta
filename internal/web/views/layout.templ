@@ -53,6 +53,9 @@ templ header() {
 				<a href="/">{ i18n.T(ctx).Members }</a>
 				<a href="/api/docs">{ i18n.T(ctx).APIDocs }</a>
 			}
+			if v := auth.FromContext(ctx); v != nil && (v.Board || v.DirectoryAdmin) {
+				<a href="/access">{ i18n.T(ctx).Access }</a>
+			}
 			if v := auth.FromContext(ctx); v.Linked() && !v.Board {
 				<a href={ templ.URL("/members/" + strconv.FormatInt(v.MemberID, 10)) }>{ i18n.T(ctx).MyPage }</a>
 			}

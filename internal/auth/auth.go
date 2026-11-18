@@ -37,6 +37,9 @@ type Viewer struct {
 	MemberID int64
 	// Sees every member and may change things.
 	Board bool
+	// Holds one of the lab's directory admin roles: may use the Access page
+	// and change board groups there. Sees no members unless also the board.
+	DirectoryAdmin bool
 	// Has one of the lab's door roles: may ask whether a credential opens
 	// the door (POST /api/access/check), and nothing more because of it.
 	Door bool
@@ -67,7 +70,7 @@ func WithViewer(ctx context.Context, v *Viewer) context.Context {
 // DevOpen treats every request as the board. For local development only:
 // never on a public address.
 func DevOpen(next http.Handler) http.Handler {
-	dev := &Viewer{Name: "Developer", Board: true}
+	dev := &Viewer{Name: "Developer", Board: true, DirectoryAdmin: true}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		next.ServeHTTP(w, r.WithContext(WithViewer(r.Context(), dev)))
 	})
@@ -81,7 +84,9 @@ type Config struct {
 	Scopes       []string
 	BoardRoles   []string
 	APIClients   []string
-	DoorRoles    []string
+	// Roles that make someone a directory administrator.
+	DirectoryAdminRoles []string
+	DoorRoles           []string
 }
 
 // ConfigOf reads a lab's sign-in settings. ok is false when the lab has none
@@ -94,7 +99,9 @@ func ConfigOf(l controldb.Lab) (c Config, ok bool) {
 		Scopes:       strings.Fields(l.OidcScopes),
 		BoardRoles:   strings.Fields(l.BoardRoles),
 		APIClients:   strings.Fields(l.ApiClients),
-		DoorRoles:    strings.Fields(l.DoorRoles),
+
+		DirectoryAdminRoles: strings.Fields(l.DirectoryAdminRoles),
+		DoorRoles:           strings.Fields(l.DoorRoles),
 	}
 	return c, c.Issuer != "" && c.ClientID != "" && c.ClientSecret != ""
 }
@@ -103,6 +110,17 @@ func ConfigOf(l controldb.Lab) (c Config, ok bool) {
 func (c Config) IsBoard(roles []string) bool {
 	for _, r := range roles {
 		if slices.Contains(c.BoardRoles, r) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsDirectoryAdmin reports whether any of roles makes someone a directory
+// administrator.
+func (c Config) IsDirectoryAdmin(roles []string) bool {
+	for _, r := range roles {
+		if slices.Contains(c.DirectoryAdminRoles, r) {
 			return true
 		}
 	}

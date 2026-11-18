@@ -9,7 +9,9 @@
 #      how the first lab is made, since the container has no shell to run
 #      `kilta lab add` in.
 #   4. If KILTA_OIDC_ISSUER is set, (re)apply that lab's sign-in settings,
-#      and if KILTA_DOOR_ROLES is set, its door roles.
+#      and if KILTA_DOOR_ROLES is set, its door roles. If
+#      KILTA_DIRECTORY_CLIENT_ID is set too, (re)apply its account
+#      administration settings.
 #   5. Run the server under Litestream, which streams every database to the
 #      bucket until the server exits.
 #
@@ -24,6 +26,13 @@
 #   KILTA_OIDC_ISSUER, KILTA_OIDC_CLIENT_ID,
 #   KILTA_OIDC_CLIENT_SECRET,
 #   KILTA_OIDC_API_CLIENTS (optional)          the lab's sign-in
+#   KILTA_DIRECTORY_CLIENT_ID,
+#   KILTA_DIRECTORY_CLIENT_SECRET,
+#   KILTA_DIRECTORY_MEMBER_GROUPS (/members),
+#   KILTA_DIRECTORY_BOARD_GROUPS (/board),
+#   KILTA_DIRECTORY_ADMIN_ROLES
+#     (realm-management:realm-admin),
+#   KILTA_DIRECTORY_INVITE_LIFESPAN (168h)     its account administration
 #   KILTA_DOOR_ROLES (optional)                provider roles, space-separated, that may
 #                                              check door access; when unset, kept as is
 #                                              (a new lab starts with `door`)
@@ -98,6 +107,16 @@ if [ -n "${KILTA_LAB_SLUG:-}" ] && [ -n "${KILTA_OIDC_ISSUER:-}" ]; then
 	kilta lab signin -api-clients "${KILTA_OIDC_API_CLIENTS:-}" \
 		"$KILTA_LAB_SLUG" "$KILTA_OIDC_ISSUER" "${KILTA_OIDC_CLIENT_ID:?}" </dev/null ||
 		echo "kilta-start: could not apply the sign-in settings; keeping the previous ones" >&2
+fi
+
+if [ -n "${KILTA_LAB_SLUG:-}" ] && [ -n "${KILTA_OIDC_ISSUER:-}" ] && [ -n "${KILTA_DIRECTORY_CLIENT_ID:-}" ]; then
+	kilta lab directory \
+		-member-groups "${KILTA_DIRECTORY_MEMBER_GROUPS:-/members}" \
+		-board-groups "${KILTA_DIRECTORY_BOARD_GROUPS:-/board}" \
+		-admin-roles "${KILTA_DIRECTORY_ADMIN_ROLES:-realm-management:realm-admin}" \
+		-invite-lifespan "${KILTA_DIRECTORY_INVITE_LIFESPAN:-168h}" \
+		"$KILTA_LAB_SLUG" "$KILTA_DIRECTORY_CLIENT_ID" </dev/null ||
+		echo "kilta-start: could not apply the account administration settings; keeping the previous ones" >&2
 fi
 
 if [ -n "${KILTA_LAB_SLUG:-}" ] && [ -n "${KILTA_DOOR_ROLES+set}" ]; then

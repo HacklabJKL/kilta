@@ -24,6 +24,8 @@ type MemberView struct {
 	// The member's account, newest first, each line with the balance after it.
 	Ledger   []LedgerLine
 	Invoices []InvoiceLine
+	// The single sign-on section, for the board; nil for anyone else.
+	SSO templ.Component
 	Door     DoorAccessView
 }
 
@@ -154,6 +156,9 @@ templ MemberPage(m MemberView) {
 					</tbody>
 				</table>
 			</div>
+		}
+		if m.SSO != nil {
+			@m.SSO
 		}
 		@DoorAccess(m.Door)
 	}

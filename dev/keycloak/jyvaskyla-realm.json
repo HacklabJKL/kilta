@@ -3,6 +3,7 @@
   "displayName": "Hacklab Jyväskylä (local)",
   "enabled": true,
   "registrationAllowed": false,
+  "smtpServer": { "host": "mailpit", "port": "1025", "from": "kilta@example.test", "fromDisplayName": "Kilta (local)" },
   "roles": {
     "realm": [
       { "name": "board", "description": "On the board: sees every member in Kilta" }
@@ -46,6 +47,19 @@
       "attributes": {
         "oauth2.device.authorization.grant.enabled": "true"
       }
+    },
+    {
+      "clientId": "kilta-admin",
+      "name": "Kilta account administration",
+      "description": "The second confidential client a lab asks for: a service account only, for inviting people and changing their groups. Since Keycloak 26.8.2 it also needs the kc-admin-api client scope as a default scope; this local Keycloak is older and has no such scope.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "kilta-admin-local-secret",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true
     }
   ],
   "users": [
@@ -80,6 +94,23 @@
       "lastName": "Ihminen",
       "enabled": true,
       "credentials": [{ "type": "password", "value": "uusi", "temporary": false }]
+    },
+    {
+      "id": "00000000-0000-0000-0000-0000000000a0",
+      "username": "kcadmin",
+      "email": "kcadmin@example.test",
+      "emailVerified": true,
+      "firstName": "Kim",
+      "lastName": "Ylläpitäjä",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "kcadmin", "temporary": false }],
+      "clientRoles": { "realm-management": ["realm-admin"] }
+    },
+    {
+      "username": "service-account-kilta-admin",
+      "enabled": true,
+      "serviceAccountClientId": "kilta-admin",
+      "clientRoles": { "realm-management": ["view-users", "query-users", "query-groups", "manage-users"] }
     }
   ]
 }

@@ -80,6 +80,110 @@ var fi = Messages{
 
 	Months: [12]string{"tammikuu", "helmikuu", "maaliskuu", "huhtikuu", "toukokuu", "kesäkuu",
 		"heinäkuu", "elokuu", "syyskuu", "lokakuu", "marraskuu", "joulukuu"},
+	// Directory
+	Access:            "Tunnukset",
+	AccessIntro:       "Tunnistautumispalvelun ryhmät, joita hallitaan täältä. Yhdistyksen muut palvelut lukevat näistä ryhmistä, kuka on jäsen ja kuka hallituksessa. Muutokset näkyvät muissa palveluissa, kun käyttäjä seuraavan kerran kirjautuu.",
+	AccessAsAdmin:     "Olet tunnusten ylläpitäjä: voit muuttaa kaikkia alla olevia ryhmiä.",
+	AccessAsBoard:     "Voit kutsua jäseniä ja muuttaa jäsenryhmiä. Hallitusryhmiä voivat muuttaa vain tunnusten ylläpitäjät.",
+	DirectoryNotSetUp: "Tunnusten hallintaa ei ole otettu käyttöön tässä palvelussa. Ylläpito ottaa sen käyttöön komennolla kilta lab directory (katso README).",
+	FindAccount:       "Etsi tunnus",
+	FindAccountHint:   "nimi, käyttäjätunnus tai sähköposti",
+	Search:            "Hae",
+	NoAccountsMatch:   "Ei osumia.",
+	Username:          "Käyttäjätunnus",
+	Email:             "Sähköposti",
+	FirstNames:        "Etunimet",
+	LastName:          "Sukunimi",
+	Member:            "Jäsen",
+	NotLinked:         "ei yhdistetty",
+	EmailNotVerified:  "sähköpostia ei vahvistettu",
+	AccountDisabled:   "poistettu käytöstä",
+	InviteNotAccepted: "kutsua ei hyväksytty",
+	AddToGroup:        func(g string) string { return "Lisää ryhmään " + g },
+	RemoveFromGroup:   func(g string) string { return "Poista ryhmästä " + g },
+	NoSuchGroup: func(g string) string {
+		return "Tunnistautumispalvelussa ei ole ryhmää " + g + ". Luo se siellä tai korjaa tämän palvelun ryhmäasetukset."
+	},
+	BoardTierNote:     "Hallitusryhmä: antaa pääsyn kaikkien jäsenten tietoihin täällä. Vain tunnusten ylläpitäjät voivat muuttaa sitä.",
+	NobodyInGroup:     "Ryhmässä ei ole vielä ketään.",
+	InviteTitle:       "Kutsu uusi käyttäjä",
+	InviteMemberHint:  "Jos kutsuttava on jo jäsen, kutsu hänet jäsensivulta, niin tunnus yhdistetään hänen jäsentietoihinsa.",
+	InviteButton:      "Luo tunnus ja lähetä kutsu",
+	InviteHelp:        "Kutsuttu saa sähköpostiin linkin, jolla hän valitsee itse salasanansa. Käyttäjätunnus voi näkyä muissa palveluissa, joten valitse se huolella.",
+	SameAsEmail:       "sama kuin sähköposti",
+	ResendInvite:      "Lähetä kutsu uudelleen",
+	SendPasswordReset: "Lähetä salasanan vaihtolinkki",
+	RecentChanges:     "Viimeisimmät muutokset",
+	ChangedAt:         "Milloin (UTC)",
+	ChangedBy:         "Kuka",
+	Change:            "Mitä",
+	ChangeText: func(action, target, group string) string {
+		switch action {
+		case "invite":
+			return "kutsui käyttäjän " + target
+		case "resend_invite":
+			return "lähetti kutsun uudelleen käyttäjälle " + target
+		case "add_group":
+			return "lisäsi käyttäjän " + target + " ryhmään " + group
+		case "remove_group":
+			return "poisti käyttäjän " + target + " ryhmästä " + group
+		case "link":
+			return "yhdisti tunnuksen " + target + " jäseneen"
+		case "unlink":
+			return "irrotti tunnuksen " + target + " jäsenestä"
+		}
+		return action + " " + target
+	},
+	SingleSignOn:       "Kertakirjautuminen",
+	SSONotSetUp:        "Tunnusten hallintaa ei ole otettu käyttöön, joten tunnuksen voi yhdistää vain sen tunnisteella.",
+	SSONoAccount:       "Jäseneen ei ole yhdistetty tunnusta.",
+	MissingAccount:     "Puuttuva tunnus",
+	MissingAccountBody: "Jäseneen on yhdistetty tunnus, jota tunnistautumispalvelussa ei enää ole.",
+	OtherIssuer:        func(iss string) string { return "toisesta tunnistautumispalvelusta: " + iss },
+	Unlink:             "Irrota",
+	CandidatesIntro:    "Tunnistautumispalvelussa on jo tunnus tämän jäsenen sähköpostilla. Jos se on hänen, yhdistä se:",
+	LinkToMember:       "Yhdistä tähän jäseneen",
+	LinkByIDLabel:      "Onko hänellä jo tunnus? Liitä tunniste, jonka hän näkee kirjautuessaan tänne",
+	Link:               "Yhdistä",
+	SearchToLink:       "Tai etsi tunnus ja yhdistä se",
+	AdminsOnly:         "vain tunnusten ylläpitäjät",
+	InGroup:            "kyllä",
+	NotInGroup:         "ei",
+	KeycloakFailed:     func(err string) string { return "Tunnistautumispalveluun ei saatu yhteyttä: " + err },
+	MayNotManage:       func(g string) string { return "Et voi muuttaa ryhmän " + g + " jäseniä." },
+	OnlyBoardLinks:     "Vain hallitus voi yhdistää tunnuksia jäseniin.",
+	BadRequest:         "Virheellinen pyyntö.",
+	FlashNotSetUp:      "Tunnusten hallintaa ei ole otettu käyttöön.",
+	FlashNoAccount:     "Tunnusta ei enää ole.",
+	FlashAdded:         func(u, g string) string { return "Lisättiin " + u + " ryhmään " + g + "." },
+	FlashRemoved:       func(u, g string) string { return "Poistettiin " + u + " ryhmästä " + g + "." },
+	FlashBadEmail:      "Sähköpostiosoite ei näytä oikealta.",
+	FlashNamesRequired: "Etu- ja sukunimi tarvitaan.",
+	FlashNoMember:      "Jäsentä ei ole.",
+	FlashAccountExists: func(forMember bool) string {
+		if forMember {
+			return "Samalla käyttäjätunnuksella tai sähköpostilla on jo tunnus. Yhdistä se olemassa oleva tunnus."
+		}
+		return "Samalla käyttäjätunnuksella tai sähköpostilla on jo tunnus. Etsi se yllä."
+	},
+	FlashCreated:     func(u string) string { return "Luotiin tunnus " + u },
+	FlashEmailed:     func(e string) string { return " ja lähetettiin kutsu osoitteeseen " + e },
+	FlashGroups:      func(g string) string { return ", ryhmät: " + g },
+	FlashButProblems: func(p string) string { return " Mutta: " + p + "." },
+	ProblemLink:      func(err string) string { return "jäseneen yhdistäminen epäonnistui (" + err + ")" },
+	ProblemGroup:     func(g, err string) string { return "ryhmään " + g + " lisääminen epäonnistui (" + err + ")" },
+	ProblemEmail: func(err string) string {
+		return "kutsun lähettäminen epäonnistui (" + err + "); tarkista tunnistautumispalvelun sähköpostiasetukset ja lähetä kutsu uudelleen"
+	},
+	FlashResent:        func(e string) string { return "Lähetettiin osoitteeseen " + e + " linkki salasanan asettamiseen." },
+	FlashNoEmail:       func(u string) string { return "Tunnuksella " + u + " ei ole sähköpostiosoitetta." },
+	FlashNotOurs:       "Tunnus ei ole missään täältä hallituista ryhmistä eikä yhdistetty jäseneen, joten sille ei lähetetä mitään täältä.",
+	FlashLinked:        func(u string) string { return "Tunnus " + u + " yhdistettiin tähän jäseneen." },
+	FlashAlreadyLinked: "Tunnus on jo yhdistetty jäseneen.",
+	FlashNotAnID:       "Tämä ei ole tunnisteen näköinen.",
+	FlashUnlinked:      "Tunnus irrotettiin. Tunnus ja sen ryhmät tunnistautumispalvelussa pysyvät ennallaan; se ei vain enää näe tämän jäsenen tietoja.",
+	FlashWasNotLinked:  "Tunnusta ei ollut yhdistetty tähän jäseneen.",
+	FlashNoSignIn:      "Kirjautumista ei ole otettu käyttöön, joten tunnuksia ei voi yhdistää.",
 
 	// Door access
 	DoorAccess:    "Kulkuoikeus",
@@ -208,6 +312,110 @@ var en = Messages{
 
 	Months: [12]string{"January", "February", "March", "April", "May", "June",
 		"July", "August", "September", "October", "November", "December"},
+	// Directory
+	Access:            "Access",
+	AccessIntro:       "Groups at the sign-in provider, managed from here. The lab's other services read these groups to know who is a member and who is on the board. Changes reach other services at the person's next sign-in.",
+	AccessAsAdmin:     "You are a directory administrator: you can change every group below.",
+	AccessAsBoard:     "You can invite members and change the member groups. Only directory administrators can change board groups.",
+	DirectoryNotSetUp: "Account administration is not set up for this lab. Whoever runs Kilta sets it up with kilta lab directory (see the README).",
+	FindAccount:       "Find an account",
+	FindAccountHint:   "name, username or email",
+	Search:            "Search",
+	NoAccountsMatch:   "No accounts match.",
+	Username:          "Username",
+	Email:             "Email",
+	FirstNames:        "First names",
+	LastName:          "Last name",
+	Member:            "Member",
+	NotLinked:         "not linked",
+	EmailNotVerified:  "email not verified",
+	AccountDisabled:   "disabled",
+	InviteNotAccepted: "invitation not accepted",
+	AddToGroup:        func(g string) string { return "Add to " + g },
+	RemoveFromGroup:   func(g string) string { return "Remove from " + g },
+	NoSuchGroup: func(g string) string {
+		return "The sign-in provider has no group " + g + ". Create it there, or fix this lab's group settings."
+	},
+	BoardTierNote:     "Board group: grants access to every member's details here. Only directory administrators can change it.",
+	NobodyInGroup:     "Nobody yet.",
+	InviteTitle:       "Invite someone new",
+	InviteMemberHint:  "To invite someone who is already a member, use the single sign-on section on their page instead, so the account is linked to them.",
+	InviteButton:      "Create account and send invitation",
+	InviteHelp:        "They get an email with a link where they choose their own password. The username may be what other services show, so pick it with care.",
+	SameAsEmail:       "same as email",
+	ResendInvite:      "Resend invitation",
+	SendPasswordReset: "Send password reset",
+	RecentChanges:     "Recent changes",
+	ChangedAt:         "When (UTC)",
+	ChangedBy:         "By",
+	Change:            "What",
+	ChangeText: func(action, target, group string) string {
+		switch action {
+		case "invite":
+			return "invited " + target
+		case "resend_invite":
+			return "resent the invitation to " + target
+		case "add_group":
+			return "added " + target + " to " + group
+		case "remove_group":
+			return "removed " + target + " from " + group
+		case "link":
+			return "linked " + target + " to member"
+		case "unlink":
+			return "unlinked " + target + " from member"
+		}
+		return action + " " + target
+	},
+	SingleSignOn:       "Single sign-on",
+	SSONotSetUp:        "Account administration is not set up, so an account can only be linked by its ID.",
+	SSONoAccount:       "Not linked to an account.",
+	MissingAccount:     "Missing account",
+	MissingAccountBody: "Linked to an account the sign-in provider no longer has.",
+	OtherIssuer:        func(iss string) string { return "from another sign-in provider: " + iss },
+	Unlink:             "Unlink",
+	CandidatesIntro:    "An account with this member's email already exists. If it is theirs, link it:",
+	LinkToMember:       "Link to this member",
+	LinkByIDLabel:      "Already has an account? Paste the ID they see when they sign in here",
+	Link:               "Link",
+	SearchToLink:       "Or find an account and link it",
+	AdminsOnly:         "directory administrators only",
+	InGroup:            "yes",
+	NotInGroup:         "no",
+	KeycloakFailed:     func(err string) string { return "Could not reach the sign-in provider: " + err },
+	MayNotManage:       func(g string) string { return "You may not change who is in " + g + "." },
+	OnlyBoardLinks:     "Only the board can link accounts to members.",
+	BadRequest:         "Malformed request.",
+	FlashNotSetUp:      "Account administration is not set up.",
+	FlashNoAccount:     "That account no longer exists.",
+	FlashAdded:         func(u, g string) string { return "Added " + u + " to " + g + "." },
+	FlashRemoved:       func(u, g string) string { return "Removed " + u + " from " + g + "." },
+	FlashBadEmail:      "That does not look like an email address.",
+	FlashNamesRequired: "First and last name are required.",
+	FlashNoMember:      "No such member.",
+	FlashAccountExists: func(forMember bool) string {
+		if forMember {
+			return "There is already an account with that username or email. Link the existing account instead."
+		}
+		return "There is already an account with that username or email. Search for it above."
+	},
+	FlashCreated:     func(u string) string { return "Created " + u },
+	FlashEmailed:     func(e string) string { return " and emailed an invitation to " + e },
+	FlashGroups:      func(g string) string { return ", groups: " + g },
+	FlashButProblems: func(p string) string { return " But " + p + "." },
+	ProblemLink:      func(err string) string { return "linking to the member failed (" + err + ")" },
+	ProblemGroup:     func(g, err string) string { return "adding to " + g + " failed (" + err + ")" },
+	ProblemEmail: func(err string) string {
+		return "the invitation email failed (" + err + "); check the provider's email settings, then resend it"
+	},
+	FlashResent:        func(e string) string { return "Emailed " + e + " a link to set their password." },
+	FlashNoEmail:       func(u string) string { return u + " has no email address." },
+	FlashNotOurs:       "That account is in none of the groups managed here and linked to no member, so nothing is sent to it from here.",
+	FlashLinked:        func(u string) string { return "Linked " + u + " to this member." },
+	FlashAlreadyLinked: "That account is already linked to a member.",
+	FlashNotAnID:       "That does not look like an account ID.",
+	FlashUnlinked:      "Unlinked. The account and its groups are unchanged; it just no longer sees this member.",
+	FlashWasNotLinked:  "That account was not linked to this member.",
+	FlashNoSignIn:      "Sign-in is not set up, so accounts cannot be linked.",
 
 	// Door access
 	DoorAccess:    "Door access",
