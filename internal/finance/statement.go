@@ -11,6 +11,7 @@ import (
 	"github.com/HacklabJKL/kilta/internal/bank"
 	"github.com/HacklabJKL/kilta/internal/date"
 	"github.com/HacklabJKL/kilta/internal/db/labdb"
+	"github.com/HacklabJKL/kilta/internal/ledger"
 	"github.com/HacklabJKL/kilta/internal/money"
 	"github.com/HacklabJKL/kilta/internal/reference"
 )
@@ -23,10 +24,11 @@ const (
 	ToMember      Posting = "member"         // a member's reference, current or old
 	ToInvoice     Posting = "invoice"        // an invoice's reference
 	ToSuspense    Posting = "suspense"       // nobody's: the board matches it later
+	ToProvider    Posting = "provider"       // a provider paying out what members paid through it
 )
 
 // Postings lists every Posting, in the order pages show them.
-var Postings = []Posting{ToMember, ToInvoice, ToSuspense, AlreadyPosted}
+var Postings = []Posting{ToMember, ToInvoice, ToSuspense, ToProvider, AlreadyPosted}
 
 // Tally is how many payments, and how much.
 type Tally struct {
@@ -65,9 +67,11 @@ type MissingRow struct {
 
 // Plan is what importing a statement would do.
 type Plan struct {
-	FileName  string         `json:"fileName"`
-	Format    string         `json:"format"`
-	Statement bank.Statement `json:"-"`
+	FileName string `json:"fileName"`
+	Format   string `json:"format"`
+	// What was read: a bank statement, or else a provider's report.
+	Statement bank.Statement          `json:"-"`
+	Provider  *bank.ProviderStatement `json:"-"`
 	// The day members are credited from, stored or proposed; nil if neither.
 	CreditFrom *date.Date `json:"creditFrom,omitempty"`
 	Blockers   []Issue    `json:"blockers"`
@@ -77,6 +81,7 @@ type Plan struct {
 	Known         int          `json:"known"`    // rows already stored
 	InCents       money.Cents  `json:"inCents"`  // the fresh rows' money in
 	OutCents      money.Cents  `json:"outCents"` // and out
+	FeeCents      money.Cents  `json:"feeCents"` // a provider's commission on them
 	Recategorised int          `json:"recategorised"`
 	NewCategories []string     `json:"newCategories"`
 	Missing       []MissingRow `json:"missing"`
@@ -215,6 +220,9 @@ func postingOf(ctx context.Context, q *labdb.Queries, source string, t bank.Tran
 	} else if n != 0 {
 		return AlreadyPosted, nil
 	}
+	if t.PayoutOf != "" {
+		return ToProvider, nil
+	}
 	return whose(ctx, q, t.Reference)
 }
 
@@ -319,6 +327,13 @@ func ImportStatement(ctx context.Context, db *sql.DB, name, format string, st ba
 			out.Payments.add(AlreadyPosted, t.Amount)
 			continue
 		}
+		if posting == ToProvider {
+			if err := postPayout(ctx, q, st.Source, t, by, words); err != nil {
+				return out, err
+			}
+			out.Payments.add(ToProvider, t.Amount)
+			continue
+		}
 		res, err := labdb.PostPayment(ctx, q, labdb.Payment{
 			Date: t.BookedOn, Amount: t.Amount, Source: st.Source, SourceID: t.SourceID,
 			Reference: t.Reference, Counterparty: t.Counterparty, Message: paymentMessage(t),
@@ -340,6 +355,28 @@ func ImportStatement(ctx context.Context, db *sql.DB, name, format string, st ba
 		return out, err
 	}
 	return out, tx.Commit()
+}
+
+// postPayout moves a provider's payout from what it owed to the bank.
+func postPayout(ctx context.Context, q *labdb.Queries, source string, t bank.Transaction, by string, words Words) error {
+	accounts, err := labdb.LoadAccounts(ctx, q)
+	if err != nil {
+		return err
+	}
+	receivable, err := EnsureAccount(ctx, q, ledger.ProviderReceivable, words.Language)
+	if err != nil {
+		return err
+	}
+	description := t.Counterparty
+	if words.ProviderPayout != nil {
+		description = words.ProviderPayout(t.PayoutOf)
+	}
+	_, _, err = labdb.Post(ctx, q, ledger.Entry{
+		Date: t.BookedOn, Description: or(description, "Payout"),
+		Source: source, SourceID: t.SourceID, Counterparty: t.Counterparty, Message: t.Message, CreatedBy: by,
+		Lines: []ledger.Line{ledger.Debit(accounts[ledger.Bank], t.Amount), ledger.Credit(receivable, t.Amount)},
+	})
+	return err
 }
 
 // paymentMessage is what a person needs to match a payment: the description

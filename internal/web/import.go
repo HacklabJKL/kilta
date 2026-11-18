@@ -116,11 +116,9 @@ type upload struct {
 }
 
 func review(w http.ResponseWriter, r *http.Request, files []upload, creditFrom *date.Date) {
-	ctx := r.Context()
-	l := lab.FromContext(ctx)
 	page := views.ImportReview{}
 	for _, u := range files {
-		format, st, reason, err := importer.Read(u.data)
+		file, reason, err := importer.Read(u.data)
 		if reason != "" || err != nil {
 			if err != nil {
 				reason = importer.NotRecognised
@@ -128,7 +126,7 @@ func review(w http.ResponseWriter, r *http.Request, files []upload, creditFrom *
 			page.Unknown = append(page.Unknown, views.ImportUnknown{Name: u.name, Reason: reason})
 			continue
 		}
-		p, err := finance.PlanStatement(ctx, l.Q, u.name, format.ID, st, creditFrom)
+		p, err := plan(r, u.name, file, creditFrom)
 		if err != nil {
 			serverError(w, r, err)
 			return
@@ -139,6 +137,16 @@ func review(w http.ResponseWriter, r *http.Request, files []upload, creditFrom *
 		page.Files = append(page.Files, views.ImportFile{Index: len(page.Files), Name: u.name, Data: u.data, Plan: p})
 	}
 	render(w, r, views.ImportReviewPage(page))
+}
+
+// plan works out what importing a file would do.
+func plan(r *http.Request, name string, file importer.File, creditFrom *date.Date) (finance.Plan, error) {
+	ctx := r.Context()
+	l := lab.FromContext(ctx)
+	if file.Statement != nil {
+		return finance.PlanStatement(ctx, l.Q, name, file.Format, *file.Statement, creditFrom)
+	}
+	return finance.PlanProvider(ctx, l.Q, name, file.Format, *file.Provider, creditFrom)
 }
 
 // baseName is a file's name without any directory a browser sent with it.
@@ -193,7 +201,7 @@ func importApply(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	l := lab.FromContext(ctx)
 	b := i18n.B(ctx)
-	words := bankWords(l)
+	words := i18n.BankWords(l.DefaultLanguage)
 	by := auth.FromContext(ctx).Actor()
 	var results []views.ImportResult
 	for _, u := range files {
@@ -201,28 +209,28 @@ func importApply(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		res := views.ImportResult{Name: u.name}
-		format, st, reason, err := importer.Read(u.data)
+		file, reason, err := importer.Read(u.data)
 		switch {
 		case reason != "":
 			res.Message = b.Reason(reason)
 		case err != nil:
 			res.Message = err.Error()
 		default:
-			out, err := finance.ImportStatement(ctx, l.DB, u.name, format.ID, st, creditFrom, by, words)
+			var out finance.Outcome
+			if file.Statement != nil {
+				out, err = finance.ImportStatement(ctx, l.DB, u.name, file.Format, *file.Statement, creditFrom, by, words)
+			} else {
+				out, err = finance.ImportProvider(ctx, l.DB, u.name, file.Format, *file.Provider, creditFrom, by, words)
+			}
 			if err != nil {
-				slog.ErrorContext(ctx, "importing a bank statement failed", "format", format.ID, "err", err)
+				slog.ErrorContext(ctx, "importing a file failed", "format", file.Format, "err", err)
 				res.Message = err.Error()
 				break
 			}
-			slog.InfoContext(ctx, "imported a bank statement", "format", format.ID, "added", out.Added, "posted", out.Payments.Posted())
+			slog.InfoContext(ctx, "imported a file", "format", file.Format, "added", out.Added, "posted", out.Payments.Posted())
 			res.OK, res.Message = true, b.Done(out)
 		}
 		results = append(results, res)
 	}
 	render(w, r, views.ImportResultsPage(results))
-}
-
-// bankWords are the lab's words for what an import writes into its books.
-func bankWords(l *lab.Lab) finance.Words {
-	return finance.Words{BankPayment: i18n.BankFor(i18n.Lang(l.DefaultLanguage)).BankPaymentWord, Language: l.DefaultLanguage}
 }

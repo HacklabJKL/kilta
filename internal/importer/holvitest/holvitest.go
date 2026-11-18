@@ -1,6 +1,6 @@
-// Package holvitest writes fake Holvi accounting journals for tests, the way
-// the real ones are written. Never put real exports in tests: they are
-// people's names and payments.
+// Package holvitest writes fake Holvi accounting journals and Epassi exports
+// for tests, the way the real ones are written. Never put real exports in
+// tests: they are people's names and payments.
 package holvitest
 
 import (
@@ -49,4 +49,32 @@ func Journal(rows []Row, o Options) []byte {
 		sheet = append(sheet, []any{r.Booked, r.Booked, r.Type, sub, r.Category, r.Payee, r.Description, r.Info, xlsxtest.Number(r.Total)})
 	}
 	return xlsxtest.Workbook(xlsxtest.Inline, sheet)
+}
+
+// EpassiRow is one payment in an Epassi export. When is "DD.MM.YYYY HH:MM".
+type EpassiRow struct {
+	When, Gross, Fee, Net, ID, Code, OCR string
+}
+
+// Epassi is an export from the Finnish portal (Swedish false: numbers as
+// numbers, point decimals) or the Swedish one (text with comma decimals),
+// with the group label and the totals row the real ones have.
+func Epassi(rows []EpassiRow, swedish bool) []byte {
+	head := []any{"Aika", "Bruttotilitys", "Palvelumaksu alv 25.5%", "Tilitetään", "Palvelu", "Vahvistuskoodi", "Veloituksen id", "OCR"}
+	d := xlsxtest.Str
+	if swedish {
+		head = []any{"Datum", "Brutto", "Serviceavgift inkl. moms 25.5%", "Utbetalas", "Tjänst", "Verifieringskod", "Transaktions-ID", "OCR"}
+	}
+	num := func(s string) any {
+		if s == "" || swedish {
+			return s
+		}
+		return xlsxtest.Number(s)
+	}
+	sheet := [][]any{head, {"Esimerkki ry"}}
+	for _, r := range rows {
+		sheet = append(sheet, []any{r.When, num(r.Gross), num(r.Fee), num(r.Net), "Liikunta", r.Code, r.ID, r.OCR})
+	}
+	sheet = append(sheet, []any{"Summa", num("999.99"), num("9.99"), num("990.00")})
+	return xlsxtest.Workbook(d, sheet)
 }

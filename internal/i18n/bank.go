@@ -12,6 +12,7 @@ import (
 	"github.com/HacklabJKL/kilta/internal/bank"
 	"github.com/HacklabJKL/kilta/internal/finance"
 	"github.com/HacklabJKL/kilta/internal/importer"
+	"github.com/HacklabJKL/kilta/internal/importer/epassi"
 	"github.com/HacklabJKL/kilta/internal/importer/holvi"
 )
 
@@ -40,6 +41,8 @@ type BankMessages struct {
 	NewCategories   func(names []string) string
 	PaymentsHeading string
 	Posting         func(finance.Posting) string
+	ProviderTotals  func(n int, gross, fee string) string
+	Skipped         func(n int) string
 	MissingRows     string
 	Issue           func(finance.Issue) string
 	Problem         func(bank.Problem) string
@@ -48,7 +51,28 @@ type BankMessages struct {
 	NothingTicked   string
 
 	// What an import writes into the lab's books, in the lab's language.
-	BankPaymentWord string
+	BankPaymentWord     string
+	ProviderPaymentWord func(name string) string
+	ProviderPayoutWord  func(source string) string
+}
+
+// BankWords are a language's words for what an import writes into the
+// lab's books.
+func BankWords(language string) finance.Words {
+	b := BankFor(Lang(language))
+	return finance.Words{
+		BankPayment: b.BankPaymentWord, ProviderPayment: b.ProviderPaymentWord, ProviderPayout: b.ProviderPayoutWord,
+		Language: language,
+	}
+}
+
+// providerName is a provider's name by its source.
+func providerName(source string) string {
+	switch source {
+	case epassi.Source:
+		return epassi.Name
+	}
+	return source
 }
 
 var bankCatalog = map[Lang]*BankMessages{Finnish: &fiBank, English: &enBank}
@@ -133,6 +157,14 @@ func bankProblemFI(p bank.Problem) string {
 		return fmt.Sprintf("Rivi %d: summan etumerkki ei sovi tyyppiin %s.", p.Row, p.Text)
 	case holvi.OutsidePeriod:
 		return fmt.Sprintf("Rivi %d: päivä %s on ajanjakson ulkopuolella.", p.Row, dmy(p.Text))
+	case epassi.NoID:
+		return fmt.Sprintf("Rivi %d: ei veloituksen tunnusta.", p.Row)
+	case epassi.BadAmount:
+		return fmt.Sprintf("Rivi %d: summaa ei voi lukea: %s", p.Row, p.Text)
+	case epassi.NotPositive:
+		return fmt.Sprintf("Rivi %d: summa ei ole positiivinen: %s", p.Row, p.Text)
+	case epassi.SameIDTwice:
+		return fmt.Sprintf("Rivi %d: sama veloituksen tunnus kahdesti: %s", p.Row, p.Text)
 	}
 	return fmt.Sprintf("Rivi %d: %s %s", p.Row, p.Code, p.Text)
 }
@@ -151,6 +183,14 @@ func bankProblemEN(p bank.Problem) string {
 		return fmt.Sprintf("Row %d: the amount's sign does not fit the type %s.", p.Row, p.Text)
 	case holvi.OutsidePeriod:
 		return fmt.Sprintf("Row %d: %s is outside the period.", p.Row, dmy(p.Text))
+	case epassi.NoID:
+		return fmt.Sprintf("Row %d: no payment id.", p.Row)
+	case epassi.BadAmount:
+		return fmt.Sprintf("Row %d: the amount cannot be read: %s", p.Row, p.Text)
+	case epassi.NotPositive:
+		return fmt.Sprintf("Row %d: the amount is not positive: %s", p.Row, p.Text)
+	case epassi.SameIDTwice:
+		return fmt.Sprintf("Row %d: the same payment id twice: %s", p.Row, p.Text)
 	}
 	return fmt.Sprintf("Row %d: %s %s", p.Row, p.Code, p.Text)
 }
@@ -163,6 +203,8 @@ var fiBank = BankMessages{
 		switch id {
 		case holvi.Format:
 			return "Holvin kirjanpitopäiväkirja (Raportit → Kirjanpitopäiväkirja, .xlsx)"
+		case epassi.Format:
+			return "ePassin raportti palveluntarjoajalle (.xlsx, suomeksi tai ruotsiksi)"
 		}
 		return id
 	},
@@ -208,11 +250,17 @@ var fiBank = BankMessages{
 			return "laskuille"
 		case finance.ToSuspense:
 			return "kohdistamattomiin"
+		case finance.ToProvider:
+			return "maksunvälittäjien tilityksiä"
 		case finance.AlreadyPosted:
 			return "jo kirjattu"
 		}
 		return string(p)
 	},
+	ProviderTotals: func(n int, gross, fee string) string {
+		return fmt.Sprintf("%d %s: brutto %s €, palvelumaksut %s €", n, plural(n, "maksu", "maksua"), gross, fee)
+	},
+	Skipped:      func(n int) string { return fmt.Sprintf("%d otsikko- tai summariviä ohitettu.", n) },
 	MissingRows:  "Tallennettu, mutta puuttuu tiedostosta:",
 	Issue:        bankIssueFI,
 	Problem:      bankProblemFI,
@@ -223,7 +271,9 @@ var fiBank = BankMessages{
 	},
 	NothingTicked: "Yhtään tiedostoa ei valittu.",
 
-	BankPaymentWord: "Pankkimaksu",
+	BankPaymentWord:     "Pankkimaksu",
+	ProviderPaymentWord: func(name string) string { return name + "-maksu" },
+	ProviderPayoutWord:  func(source string) string { return providerName(source) + "-tilitys" },
 }
 
 var enBank = BankMessages{
@@ -234,6 +284,8 @@ var enBank = BankMessages{
 		switch id {
 		case holvi.Format:
 			return "Holvi's accounting journal (Reports → Accounting journal, .xlsx)"
+		case epassi.Format:
+			return "Epassi's export for service providers (.xlsx, Finnish or Swedish)"
 		}
 		return id
 	},
@@ -279,11 +331,17 @@ var enBank = BankMessages{
 			return "to invoices"
 		case finance.ToSuspense:
 			return "unmatched"
+		case finance.ToProvider:
+			return "payouts from payment providers"
 		case finance.AlreadyPosted:
 			return "already posted"
 		}
 		return string(p)
 	},
+	ProviderTotals: func(n int, gross, fee string) string {
+		return fmt.Sprintf("%d %s: gross %s €, commission %s €", n, plural(n, "payment", "payments"), gross, fee)
+	},
+	Skipped:      func(n int) string { return fmt.Sprintf("%d label or totals %s left out.", n, plural(n, "row", "rows")) },
 	MissingRows:  "Stored, but missing from the file:",
 	Issue:        bankIssueEN,
 	Problem:      bankProblemEN,
@@ -294,5 +352,7 @@ var enBank = BankMessages{
 	},
 	NothingTicked: "No file was chosen.",
 
-	BankPaymentWord: "Bank payment",
+	BankPaymentWord:     "Bank payment",
+	ProviderPaymentWord: func(name string) string { return name + " payment" },
+	ProviderPayoutWord:  func(source string) string { return providerName(source) + " payout" },
 }

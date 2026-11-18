@@ -133,7 +133,11 @@ func SetCreditFrom(ctx context.Context, q *labdb.Queries, from date.Date, by str
 // Words are the lab's words for what an import writes into its books.
 type Words struct {
 	BankPayment string // a payment from the bank: "Pankkimaksu"
-	Language    string // for the names of accounts an import creates
+	// A payment through a provider, by the provider's name ("ePassi-maksu"),
+	// and a provider paying out, by its source.
+	ProviderPayment func(name string) string
+	ProviderPayout  func(source string) string
+	Language        string // for the names of accounts an import creates
 }
 
 func or(s, fallback string) string {

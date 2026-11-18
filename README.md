@@ -240,8 +240,8 @@ the page's review does.
 - **Formats** are read in `internal/importer`: each is a `Detect` and a
   `Parse` into `internal/bank`'s `Statement`, and the format is worked out
   from the file's content, never its name. Holvi's accounting journal is the
-  first. Another bank is another entry in `importer.Formats`; nothing after
-  it changes.
+  first, Epassi's export the second. Another bank or benefit provider is
+  another entry in `importer.Formats`; nothing after it changes.
 - **`internal/finance`** stores every transaction (`bank_transaction`, with
   the bank's category) and posts money in as payments through labdb: a
   member's reference (or an old one) credits the member, an invoice's
@@ -255,6 +255,13 @@ the page's review does.
   Earlier rows are stored for the finance view only.
 - The first statement that names a Business ID pins it; a statement for
   another is refused.
+- **Payment providers** such as Epassi send their own report of what
+  members paid through them. Each payment credits the member the gross; the
+  provider's commission is the lab's cost, and the rest is owed by the
+  provider (`provider_receivable`) until its payout shows up on the bank
+  statement. A provider format also says how its payouts look on a bank
+  statement (`IsPayout`), and the importer marks those rows, so they settle
+  what the provider owed instead of crediting anyone.
 
 ### Dates, timestamps and money
 
