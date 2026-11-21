@@ -48,6 +48,9 @@ const (
 	// Money in that nobody owed: what the board takes out of suspense as not
 	// a member's payment.
 	OtherIncome = "other_income"
+	// The other side of members' opening balances: what they owed, or had
+	// paid in advance, on the day Kilta took over their accounts.
+	OpeningBalances = "opening_balances"
 )
 
 // Entry is a journal entry to post.

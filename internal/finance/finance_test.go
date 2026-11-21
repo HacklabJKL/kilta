@@ -220,14 +220,11 @@ func TestAStatementForAnotherBusinessIsRefused(t *testing.T) {
 	}
 }
 
-// openingBalance posts an opening balance: an adjustment marked as one, dated
-// the day it counts payments up to.
+// openingBalance posts member 1's opening balance, dated the day it counts
+// payments up to.
 func openingBalance(t *testing.T, q *labdb.Queries, on date.Date) {
 	t.Helper()
-	if _, _, err := labdb.PostAdjustment(ctx, q, 1, labdb.Adjustment{
-		Date: on, Amount: 2000, Description: "Alkusaldo",
-		Source: finance.RegistrySource, SourceID: "1/opening", CreatedBy: "script",
-	}); err != nil {
+	if _, err := finance.PostOpeningBalance(ctx, q, finance.OpeningBalance{MemberID: 1, On: on, Balance: 2000, By: "script", Language: "fi"}); err != nil {
 		t.Fatal(err)
 	}
 }

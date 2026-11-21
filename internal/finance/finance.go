@@ -27,8 +27,9 @@ import (
 	"github.com/HacklabJKL/kilta/internal/db/labdb"
 )
 
-// RegistrySource marks opening balances: entries that already count every
-// payment up to their day.
+// RegistrySource marks opening balances (PostOpeningBalance): entries that
+// already count every fee and payment up to their day. Nothing else may post
+// with it.
 const RegistrySource = "registry"
 
 // Setting is how the lab's bank data is imported.

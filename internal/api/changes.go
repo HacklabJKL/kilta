@@ -31,6 +31,7 @@ import (
 	"github.com/HacklabJKL/kilta/internal/auth"
 	"github.com/HacklabJKL/kilta/internal/date"
 	"github.com/HacklabJKL/kilta/internal/db/labdb"
+	"github.com/HacklabJKL/kilta/internal/finance"
 	"github.com/HacklabJKL/kilta/internal/i18n"
 	"github.com/HacklabJKL/kilta/internal/lab"
 	"github.com/HacklabJKL/kilta/internal/ledger"
@@ -153,6 +154,17 @@ func registerChanges(api huma.API) {
 				"Nothing is ever edited or deleted: reverse an entry instead. Entries do not change the version.",
 		}, postEntry(op.kind))
 	}
+
+	huma.Register(api, huma.Operation{
+		OperationID: "post-opening-balance", Method: http.MethodPost, Path: "/api/members/{id}/opening-balance",
+		Summary: "Post a member's opening balance", Tags: []string{"Ledger"}, DefaultStatus: http.StatusCreated,
+		Description: "The member's balance on the day Kilta takes over their account, counting every fee and " +
+			"payment up to and including that day. It is posted once, against the opening balances account, and " +
+			"must be the first thing on the account: a member with any entry on or before the day is 409, as is a " +
+			"member who has one already. Bank imports credit members only with payments after the latest " +
+			"opening balance, so post opening balances before importing bank data that reaches back that far; " +
+			"once bank payments credit members from a day, an opening balance on or after it is 409.",
+	}, postOpeningBalance)
 
 	huma.Register(api, huma.Operation{
 		OperationID: "reverse-member-entry", Method: http.MethodPost, Path: "/api/members/{id}/entries/{entryId}/reverse",
@@ -532,6 +544,9 @@ func postEntry(forced string) func(context.Context, *postEntryInput) (*postEntry
 		if (b.Source == "") != (b.SourceID == "") {
 			return nil, huma.Error422UnprocessableEntity("source and sourceId go together")
 		}
+		if b.Source == finance.RegistrySource {
+			return nil, huma.Error422UnprocessableEntity("source " + finance.RegistrySource + " is for opening balances: POST /api/members/{id}/opening-balance")
+		}
 		actor := auth.FromContext(ctx).Actor()
 		res := entryResult{Status: "duplicate"}
 		detail := map[string]any{"kind": kind, "amountCents": b.AmountCents, "date": on}
@@ -613,6 +628,45 @@ func postEntry(forced string) func(context.Context, *postEntryInput) (*postEntry
 		out.Body = res
 		return out, nil
 	}
+}
+
+type openingBalanceInput struct {
+	ID   int64 `path:"id" minimum:"1"`
+	Body struct {
+		Date         date.Date `json:"date" format:"date" doc:"The day it is the balance on: it counts every fee and payment up to and including it."`
+		BalanceCents int64     `json:"balanceCents" doc:"From the member's side, as balanceCents on the member: negative is what they owe, positive is paid in advance. Not zero."`
+		Description  string    `json:"description,omitempty" doc:"Default \"Alkusaldo\" or \"Opening balance\", in the lab's language."`
+	}
+}
+
+func postOpeningBalance(ctx context.Context, in *openingBalanceInput) (*postEntryOutput, error) {
+	if err := requireBoard(ctx); err != nil {
+		return nil, err
+	}
+	if _, err := date.Parse(string(in.Body.Date)); err != nil {
+		return nil, huma.Error422UnprocessableEntity("date: not a day: " + string(in.Body.Date))
+	}
+	l := lab.FromContext(ctx)
+	actor := auth.FromContext(ctx).Actor()
+	var res entryResult
+	detail := map[string]any{"kind": "opening-balance", "balanceCents": in.Body.BalanceCents, "date": in.Body.Date}
+	_, err := labdb.ChangeMember(ctx, l.DB, in.ID, labdb.Change{Actor: actor, Action: "entry", Detail: detail, Append: true}, func(q *labdb.Queries) (bool, error) {
+		id, err := finance.PostOpeningBalance(ctx, q, finance.OpeningBalance{
+			MemberID: in.ID, On: in.Body.Date, Balance: money.Cents(in.Body.BalanceCents),
+			Description: strings.TrimSpace(in.Body.Description), By: actor, Language: l.DefaultLanguage,
+		})
+		res.EntryID = id
+		detail["entryId"] = id
+		return err == nil, err
+	})
+	if err != nil {
+		return nil, writeError(err)
+	}
+	res.Status = "recorded"
+	if res.BalanceCents, err = balanceOf(ctx, l, in.ID); err != nil {
+		return nil, err
+	}
+	return &postEntryOutput{Status: http.StatusCreated, Body: res}, nil
 }
 
 // accountByCode finds one of the lab's accounts by its code; nil for "".

@@ -270,13 +270,18 @@ longer lists). Without `apply` the API only says what importing would do.
   reference the invoice, anything else goes to suspense. A transaction is
   recognised by its source and the format's id for it, so importing the same
   file or an overlapping period again stores and posts nothing twice.
-- **The credit-from day.** An opening balance (a journal entry with
-  `source='registry'`) already counts the member's payments up to its day,
-  so those must not be credited again. The first import after one sets the
-  lab's credit-from day to the day after the latest, and it never moves;
-  earlier rows are stored for the finance view only. A lab with no opening
-  balances has no such day, and every payment credits. The API's
-  `creditFrom` sets the day explicitly instead.
+- **Opening balances and the credit-from day.** A script that brings
+  members over from elsewhere posts each one's balance on the day Kilta
+  takes over with `POST /api/members/{id}/opening-balance`. It counts every
+  fee and payment up to that day, so it must be the first thing on the
+  member's account (anything on or before the day is refused), and it is
+  posted once, against the opening balances account. The first import after
+  one sets the lab's credit-from day to the day after the latest, and it
+  never moves; earlier rows are stored for the finance view only, and an
+  opening balance on or after it is refused. A lab with no opening balances
+  has no such day, and every payment credits. Opening balances are the only
+  entries with `source='registry'`; the generic entries API refuses it. The
+  bank API's `creditFrom` sets the day explicitly instead.
 - The first statement that names a Business ID pins it; a statement for
   another is refused.
 - **Payment providers** such as Epassi send their own report of what

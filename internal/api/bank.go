@@ -53,7 +53,7 @@ func registerBank(api huma.API) {
 type importStatementInput struct {
 	Name       string `query:"name" doc:"The file's name, for the import's record and messages." example:"Accounting_journal_2026.xlsx"`
 	Apply      bool   `query:"apply" doc:"Import it. Without, only say what importing it would do."`
-	CreditFrom string `query:"creditFrom" format:"date" doc:"The day from which bank payments credit members, when members' balances already count the payments before it. Set once, by the first import that gives it or that follows an opening balance (an entry with source 'registry'), which sets the day after the latest one; ignored once set. Without either, every payment credits."`
+	CreditFrom string `query:"creditFrom" format:"date" doc:"The day from which bank payments credit members, when members' balances already count the payments before it. Set once, by the first import that gives it or that follows an opening balance (POST /api/members/{id}/opening-balance), which sets the day after the latest one; ignored once set. Without either, every payment credits."`
 	RawBody    []byte `contentType:"application/octet-stream"`
 }
 
