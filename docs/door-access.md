@@ -29,13 +29,23 @@ asks for the one it cares about.
 ## Managing credentials and capabilities
 
 The board does this on a member's page, under *Door access*, or through the
-API. A member sees their own credentials and capabilities on their own page,
-read only, and never anyone else's.
+API. A member sees their own credentials on their own page, and whether they
+may open the door as a plain yes or no, never capability names, and never
+anyone else's.
+
+A member may **send in a credential of their own**, on their page or through
+the API. It is *pending*: it opens nothing until the board approves it. The
+board sees it on the member's page, with Approve and Reject, and on the member
+list under *Credentials waiting for approval*. Until then the member may
+withdraw it. Rejecting or withdrawing deletes it, since it never opened
+anything; the member's history keeps both. Only the board deactivates an
+approved credential.
 
 | | |
 |---|---|
 | `POST /api/members/{id}/credentials` | Give a credential: `{"kind":"ssh","value":"ssh-ed25519 AAAA… someone@laptop","label":"laptop"}` |
-| `DELETE /api/members/{id}/credentials/{credentialId}` | Deactivate it |
+| `POST /api/members/{id}/credentials/{credentialId}/approve` | Approve one a member sent in (board only) |
+| `DELETE /api/members/{id}/credentials/{credentialId}` | Deactivate it; a pending one is removed (the member may remove their own pending ones) |
 | `POST /api/members/{id}/capabilities` | Grant: `{"capability":"door.unlock","grantedOn":"2026-12-01"}` (default today) |
 | `DELETE /api/members/{id}/capabilities/{capability}?on=2026-12-01` | Revoke from that day (default today) |
 
@@ -43,8 +53,9 @@ read only, and never anyone else's.
   key compares equal however it is pasted. The comment becomes the label
   unless one is given.
 - A credential another member holds is refused (`409`), even a deactivated
-  one. A member's own deactivated credential, added again, is made active
-  again.
+  or pending one; only the board is told whose it is. A member's own
+  deactivated or pending credential, added again by the board, is made
+  active; sent in again by the member, it waits for approval.
 - A credential grants nothing by itself. `door.unlock` is a privilege the
   board grants to particular members, one by one: usually, but not always,
   together with a door access fee, which is set separately as a recurring
@@ -158,8 +169,5 @@ accepted only fails that attempt, so members with several keys still get in
 with the right one. Each call fetches a fresh token; at a door's rate of use
 that is fine, and it means there is no token file to go stale.
 
-A door that runs as a long-lived program instead keeps its token and gets a
-new one shortly before it expires, and a door signed in by a person rather
-than with its own client keeps a refresh token. The API reference at
-`/api/docs`, under *Staying signed in*, covers both, with a sketch of such a
-door.
+A door that runs as a long-lived program can instead reuse its token until
+it is about to expire: see *Staying signed in* at `/api/docs`.
