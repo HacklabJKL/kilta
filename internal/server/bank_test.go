@@ -54,7 +54,7 @@ func TestTheBoardImportsABankStatementOnTheImportPage(t *testing.T) {
 	body := rec.Body.String()
 	for _, want := range []string{"Vaatii huomiota", "2 maksua (35,00 €) ilman tunnettua viitettä", `href="/finance/suspense"`,
 		"notes.txt jäi tuomatta", "Tiedosto tuotu", "4 uutta tapahtumaa tallennettu", "1 maksu hyvitetty jäsenille · 20,00 €",
-		"journal.xlsx · Holvi · 1.1.2026–31.3.2026"} {
+		"journal.xlsx · Holvin kirjanpitopäiväkirja · 1.1.2026–31.3.2026"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page does not say %q", want)
 		}
@@ -137,7 +137,7 @@ func TestAScriptImportsAStatementThroughTheAPI(t *testing.T) {
 	expect(t, post("", []byte("not a statement")), 422)
 	var formats struct{ Formats []string }
 	_ = json.Unmarshal(get(h, jkl, "/api/bank/formats").Body.Bytes(), &formats)
-	if strings.Join(formats.Formats, ",") != "holvi-journal,epassi" {
+	if strings.Join(formats.Formats, ",") != "holvi-journal,holvi-statement,epassi" {
 		t.Errorf("formats %v", formats.Formats)
 	}
 }

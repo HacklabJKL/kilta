@@ -261,15 +261,28 @@ longer lists). Without `apply` the API only says what importing would do.
 
 - **Formats** are read in `internal/importer`: each is a `Detect` and a
   `Parse` into `internal/bank`'s `Statement`, and the format is worked out
-  from the file's content, never its name. Holvi's accounting journal is the
-  first, Epassi's export the second. Another bank or benefit provider is
-  another entry in `importer.Formats`; nothing after it changes.
-- **`internal/finance`** stores every transaction (`bank_transaction`, with
-  the bank's category) and posts money in as payments through labdb: a
-  member's reference (or an old one) credits the member, an invoice's
-  reference the invoice, anything else goes to suspense. A transaction is
-  recognised by its source and the format's id for it, so importing the same
-  file or an overlapping period again stores and posts nothing twice.
+  from the file's content, never its name. Holvi has two: the accounting
+  journal (bookkeeping categories, no ids) and the account statement
+  (Holvi's filing ID on each row, no categories); then Epassi's export.
+  Another bank or benefit provider is another entry in `importer.Formats`;
+  nothing after it changes.
+- **`internal/finance`** stores every transaction (`bank_transaction`) and
+  posts money in as payments through labdb: a member's reference (or an old
+  one) credits the member, an invoice's reference the invoice, anything
+  else goes to suspense. The entry posted for a transaction is linked by
+  `entry_id`, so it is posted once however many files list it.
+- **Two kinds of id.** A transaction keeps the bank's own id (`bank_id`,
+  from a file that has ids) and the one a format computes from the row
+  (`computed_id`, from a file that has none), so importing the same file or
+  an overlapping period again stores and posts nothing twice. The first time
+  a file of the other kind lists a transaction there is no id to go by, so
+  the two are paired by what both files say (`finance/pairing.go`): same
+  booking day and amount, then value day, counterparty and reference, then
+  value day and counterparty, then the value day alone only when exactly one
+  is left on each side. What cannot be paired that way is stored as new
+  rather than guessed. The journal's categories and texts win; the
+  statement's fill in what the journal lacks. On Holvi's real exports for
+  the first half of 2025 every statement row paired, in either order.
 - **Opening balances and the credit-from day.** A script that brings
   members over from elsewhere posts each one's balance on the day Kilta
   takes over with `POST /api/members/{id}/opening-balance`. It counts every
@@ -282,8 +295,8 @@ longer lists). Without `apply` the API only says what importing would do.
   has no such day, and every payment credits. Opening balances are the only
   entries with `source='registry'`; the generic entries API refuses it. The
   bank API's `creditFrom` sets the day explicitly instead.
-- The first statement that names a Business ID pins it; a statement for
-  another is refused.
+- The first statement that names a Business ID pins it, and the first that
+  names an IBAN pins that; a statement for another is refused.
 - **Payment providers** such as Epassi send their own report of what
   members paid through them. Each payment credits the member the gross; the
   provider's commission is the lab's cost, and the rest is owed by the

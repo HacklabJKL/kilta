@@ -43,6 +43,7 @@ type Format struct {
 // Formats are tried in order; the first that recognises a file has it.
 var Formats = []Format{
 	{ID: holvi.Format, MaxBytes: holvi.MaxBytes, Detect: holvi.Detect, Parse: holvi.Parse},
+	{ID: holvi.StatementFormat, MaxBytes: holvi.MaxBytes, Detect: holvi.DetectStatement, Parse: holvi.ParseStatement},
 	{ID: epassi.Format, MaxBytes: epassi.MaxBytes, Detect: epassi.Detect, ParseProvider: epassi.Parse,
 		IsPayout: epassi.IsPayout, Source: epassi.Source},
 }

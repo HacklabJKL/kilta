@@ -79,6 +79,16 @@ func (p ImportPage) Added() int {
 	return n
 }
 
+// Paired is how many transactions were stored already from the bank's other
+// file, and are now combined with it.
+func (p ImportPage) Paired() int {
+	n := 0
+	for _, f := range p.Imported() {
+		n += f.Outcome.Paired
+	}
+	return n
+}
+
 // Recategorised is how many stored transactions took a new category.
 func (p ImportPage) Recategorised() int {
 	n := 0
@@ -200,10 +210,13 @@ templ importResults(p ImportPage) {
 			<h2>{ i18n.B(ctx).Imported(len(imported)) }</h2>
 			<ul>
 				{{ pays := p.Payments() }}
-				if p.Added() == 0 && pays.Posted() == 0 {
+				if p.Added() == 0 && pays.Posted() == 0 && p.Paired() == 0 {
 					<li>{ i18n.B(ctx).NothingNew }</li>
-				} else {
+				} else if p.Added() > 0 {
 					<li>{ i18n.B(ctx).Added(p.Added()) }</li>
+				}
+				if n := p.Paired(); n > 0 {
+					<li>{ i18n.B(ctx).Paired(n) }</li>
 				}
 				for _, k := range []finance.Posting{finance.ToMember, finance.ToInvoice, finance.ToProvider} {
 					if t := pays[k]; t.N > 0 {

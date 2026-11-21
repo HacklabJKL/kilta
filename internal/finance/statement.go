@@ -80,6 +80,7 @@ type Plan struct {
 
 	Fresh         int          `json:"fresh"`    // rows not stored yet
 	Known         int          `json:"known"`    // rows already stored
+	Paired        int          `json:"paired"`   // rows stored from another of the bank's files
 	InCents       money.Cents  `json:"inCents"`  // the fresh rows' money in
 	OutCents      money.Cents  `json:"outCents"` // and out
 	FeeCents      money.Cents  `json:"feeCents"` // a provider's commission on them
@@ -96,6 +97,13 @@ func (p Plan) Importable() bool { return len(p.Blockers) == 0 }
 // database as it is now. proposed is the day to credit members from when the
 // lab has none yet.
 func PlanStatement(ctx context.Context, q *labdb.Queries, name, format string, st bank.Statement, proposed *date.Date) (Plan, error) {
+	p, _, err := planStatement(ctx, q, name, format, st, proposed)
+	return p, err
+}
+
+// planStatement is PlanStatement, with what each transaction is among those
+// stored.
+func planStatement(ctx context.Context, q *labdb.Queries, name, format string, st bank.Statement, proposed *date.Date) (Plan, []match, error) {
 	p := Plan{FileName: name, Format: format, Statement: st, Payments: Counts{},
 		Blockers: []Issue{}, Warnings: []Issue{}, NewCategories: []string{}, Missing: []MissingRow{}}
 	if len(st.Problems) > 0 {
@@ -103,42 +111,52 @@ func PlanStatement(ctx context.Context, q *labdb.Queries, name, format string, s
 	}
 	s, err := LoadSetting(ctx, q)
 	if err != nil {
-		return p, err
+		return p, nil, err
 	}
 	if s.BusinessID != "" && st.BusinessID != "" && st.BusinessID != s.BusinessID {
 		p.Blockers = append(p.Blockers, Issue{Code: OtherBusiness, Text: s.BusinessID})
 	}
+	if s.IBAN != "" && st.IBAN != "" && st.IBAN != s.IBAN {
+		p.Blockers = append(p.Blockers, Issue{Code: OtherAccount, Text: s.IBAN})
+	}
 	if err := planCreditFrom(ctx, q, s, proposed, &p.CreditFrom, &p.Blockers); err != nil {
-		return p, err
+		return p, nil, err
+	}
+	matches, err := matchAll(ctx, q, st)
+	if err != nil {
+		return p, nil, err
 	}
 
-	inFile := map[string]bool{}
+	listed := map[int64]bool{}
 	newCategories := map[string]bool{}
 	early := 0
-	for _, t := range st.Transactions {
-		inFile[t.SourceID] = true
-		stored, err := q.BankTransactionBySource(ctx, labdb.BankTransactionBySourceParams{Source: st.Source, SourceID: t.SourceID})
+	for i, t := range st.Transactions {
+		m := matches[i]
 		switch {
-		case errors.Is(err, sql.ErrNoRows):
+		case m.row == nil:
 			p.Fresh++
 			if t.Amount > 0 {
 				p.InCents += t.Amount
 			} else {
 				p.OutCents += t.Amount
 			}
-		case err != nil:
-			return p, err
+		case m.paired:
+			p.Paired++
+			listed[m.row.ID] = true
 		default:
 			p.Known++
-			if current, err := categoryName(ctx, q, stored.CategoryID); err != nil {
-				return p, err
-			} else if current != t.Category {
-				p.Recategorised++
+			listed[m.row.ID] = true
+			if st.Categories {
+				if current, err := categoryName(ctx, q, m.row.CategoryID); err != nil {
+					return p, nil, err
+				} else if current != t.Category {
+					p.Recategorised++
+				}
 			}
 		}
-		if t.Category != "" {
+		if st.Categories && t.Category != "" {
 			if n, err := q.BankCategoryExists(ctx, t.Category); err != nil {
-				return p, err
+				return p, nil, err
 			} else if n == 0 {
 				newCategories[t.Category] = true
 			}
@@ -150,9 +168,9 @@ func PlanStatement(ctx context.Context, q *labdb.Queries, name, format string, s
 			early++
 			continue
 		}
-		posting, err := postingOf(ctx, q, st.Source, t)
+		posting, err := postingOf(ctx, q, t, m)
 		if err != nil {
-			return p, err
+			return p, nil, err
 		}
 		p.Payments.add(posting, t.Amount)
 	}
@@ -167,10 +185,10 @@ func PlanStatement(ctx context.Context, q *labdb.Queries, name, format string, s
 	if st.From != "" {
 		stored, err := q.BankStoredBetween(ctx, labdb.BankStoredBetweenParams{Source: st.Source, FromDate: st.From, ToDate: st.To})
 		if err != nil {
-			return p, err
+			return p, nil, err
 		}
 		for _, r := range stored {
-			if !inFile[r.SourceID] {
+			if !listed[r.ID] {
 				p.Missing = append(p.Missing, MissingRow{BookedOn: r.BookedOn, AmountCents: r.AmountCents, Counterparty: r.Counterparty.String})
 			}
 		}
@@ -178,7 +196,7 @@ func PlanStatement(ctx context.Context, q *labdb.Queries, name, format string, s
 			p.Warnings = append(p.Warnings, Issue{Code: Missing, N: len(p.Missing)})
 		}
 	}
-	return p, nil
+	return p, matches, nil
 }
 
 // planCreditFrom picks the day members are credited from: the lab's, the
@@ -224,16 +242,18 @@ func categoryName(ctx context.Context, q *labdb.Queries, id sql.NullInt64) (stri
 }
 
 // postingOf is what posting a statement's money in does, without posting.
-func postingOf(ctx context.Context, q *labdb.Queries, source string, t bank.Transaction) (Posting, error) {
-	if n, err := q.BankEntryExists(ctx, labdb.BankEntryExistsParams{Source: optional(source), SourceID: optional(t.SourceID)}); err != nil {
-		return "", err
-	} else if n != 0 {
+func postingOf(ctx context.Context, q *labdb.Queries, t bank.Transaction, m match) (Posting, error) {
+	if m.row != nil && m.row.EntryID.Valid {
 		return AlreadyPosted, nil
 	}
 	if t.PayoutOf != "" {
 		return ToProvider, nil
 	}
-	return whose(ctx, q, t.Reference)
+	ref := t.Reference
+	if ref == "" && m.row != nil {
+		ref = m.row.Reference.String
+	}
+	return whose(ctx, q, ref)
 }
 
 // whose is what posting a payment does with its reference.
@@ -257,17 +277,21 @@ func whose(ctx context.Context, q *labdb.Queries, ref string) (Posting, error) {
 
 // Outcome is what importing a statement did.
 type Outcome struct {
-	Added         int    `json:"added"`
+	Added int `json:"added"`
+	// Stored already from another of the bank's files, and recognised.
+	Paired        int    `json:"paired,omitempty"`
 	Recategorised int    `json:"recategorised"`
 	Payments      Counts `json:"payments"`
 }
 
 // ImportStatement imports a statement in one transaction: new rows are
-// stored, stored rows take the bank's category as the statement has it now,
-// and money in on or after the day members are credited from is posted,
-// once. The first statement that names a Business ID pins it, and proposed,
-// when given and the lab has none, becomes the day members are credited
-// from. Importing the same statement, an overlapping one or an older one is
+// stored, rows another of the bank's files stored are paired with theirs,
+// stored rows take the bank's category as the statement has it now (if it
+// has categories), and money in on or after the day members are credited
+// from is posted, once. The first statement that names a Business ID, or an
+// IBAN, pins it, and proposed, when given and the lab has none, becomes the
+// day members are credited from. Importing the same statement, an
+// overlapping one, an older one or another file of the same account is
 // always safe.
 func ImportStatement(ctx context.Context, db *sql.DB, name, format string, st bank.Statement, proposed *date.Date, by string, words Words) (Outcome, error) {
 	tx, err := db.BeginTx(ctx, nil)
@@ -276,7 +300,7 @@ func ImportStatement(ctx context.Context, db *sql.DB, name, format string, st ba
 	}
 	defer tx.Rollback()
 	q := labdb.New(tx)
-	p, err := PlanStatement(ctx, q, name, format, st, proposed)
+	p, matches, err := planStatement(ctx, q, name, format, st, proposed)
 	if err != nil {
 		return Outcome{}, err
 	}
@@ -293,36 +317,50 @@ func ImportStatement(ctx context.Context, db *sql.DB, name, format string, st ba
 			return Outcome{}, err
 		}
 	}
+	if st.IBAN != "" {
+		if err := q.BankPinIBAN(ctx, optional(st.IBAN)); err != nil {
+			return Outcome{}, err
+		}
+	}
 
 	out := Outcome{Payments: Counts{}}
-	for _, t := range st.Transactions {
+	for i, t := range st.Transactions {
+		m := matches[i]
 		var category sql.NullInt64
-		if t.Category != "" {
+		if st.Categories && t.Category != "" {
 			id, err := q.BankEnsureCategory(ctx, t.Category)
 			if err != nil {
 				return out, err
 			}
 			category = sql.NullInt64{Int64: id, Valid: true}
 		}
-		stored, err := q.BankTransactionBySource(ctx, labdb.BankTransactionBySourceParams{Source: st.Source, SourceID: t.SourceID})
+		var rowID int64
 		switch {
-		case errors.Is(err, sql.ErrNoRows):
-			if err := q.BankAddTransaction(ctx, labdb.BankAddTransactionParams{
-				Source: st.Source, SourceID: t.SourceID, BookedOn: t.BookedOn, ValueDate: t.ValueDate,
-				AmountCents: t.Amount, Kind: optional(t.Kind),
+		case m.row == nil:
+			rowID, err = q.BankAddTransaction(ctx, labdb.BankAddTransactionParams{
+				Source: st.Source, BankID: optional(t.BankID), ComputedID: optional(t.ComputedID),
+				BookedOn: t.BookedOn, ValueDate: t.ValueDate, AmountCents: t.Amount, Kind: optional(t.Kind),
 				Counterparty: optional(t.Counterparty), Description: optional(t.Description),
 				Reference: optional(t.Reference), Message: optional(t.Message),
 				CategoryID: category, ImportedBy: optional(by),
-			}); err != nil {
+			})
+			if err != nil {
 				return out, err
 			}
 			out.Added++
-		case err != nil:
-			return out, err
 		default:
-			if stored.CategoryID != category {
-				out.Recategorised++
-				if err := q.BankSetCategory(ctx, labdb.BankSetCategoryParams{CategoryID: category, ID: stored.ID}); err != nil {
+			rowID = m.row.ID
+			if m.paired {
+				if err := q.BankUpdateTransaction(ctx, merged(*m.row, t, st.Categories)); err != nil {
+					return out, err
+				}
+				out.Paired++
+			}
+			if st.Categories && m.row.CategoryID != category {
+				if !m.paired {
+					out.Recategorised++
+				}
+				if err := q.BankSetCategory(ctx, labdb.BankSetCategoryParams{CategoryID: category, ID: rowID}); err != nil {
 					return out, err
 				}
 			}
@@ -331,36 +369,46 @@ func ImportStatement(ctx context.Context, db *sql.DB, name, format string, st ba
 		if t.Amount <= 0 || before(p.CreditFrom, t.BookedOn) {
 			continue
 		}
-		posting, err := postingOf(ctx, q, st.Source, t)
+		posting, err := postingOf(ctx, q, t, m)
 		if err != nil {
 			return out, err
 		}
-		if posting == AlreadyPosted {
+		sourceID := or(t.BankID, t.ComputedID)
+		var entry int64
+		switch posting {
+		case AlreadyPosted:
 			out.Payments.add(AlreadyPosted, t.Amount)
 			continue
-		}
-		if posting == ToProvider {
-			if err := postPayout(ctx, q, st.Source, t, by, words); err != nil {
+		case ToProvider:
+			if entry, err = postPayout(ctx, q, st.Source, sourceID, t, by, words); err != nil {
 				return out, err
 			}
 			out.Payments.add(ToProvider, t.Amount)
-			continue
-		}
-		res, err := labdb.PostPayment(ctx, q, labdb.Payment{
-			Date: t.BookedOn, Amount: t.Amount, Source: st.Source, SourceID: t.SourceID,
-			Reference: t.Reference, Counterparty: t.Counterparty, Message: paymentMessage(t),
-			Description: or(words.BankPayment, "Bank payment"), CreatedBy: by,
-		})
-		if err != nil {
-			return out, err
-		}
-		switch {
-		case res.InvoiceID != 0:
-			out.Payments.add(ToInvoice, t.Amount)
-		case res.MemberID != 0:
-			out.Payments.add(ToMember, t.Amount)
 		default:
-			out.Payments.add(ToSuspense, t.Amount)
+			ref := t.Reference
+			if ref == "" && m.row != nil {
+				ref = m.row.Reference.String
+			}
+			res, err := labdb.PostPayment(ctx, q, labdb.Payment{
+				Date: t.BookedOn, Amount: t.Amount, Source: st.Source, SourceID: sourceID,
+				Reference: ref, Counterparty: t.Counterparty, Message: paymentMessage(t),
+				Description: or(words.BankPayment, "Bank payment"), CreatedBy: by,
+			})
+			if err != nil {
+				return out, err
+			}
+			entry = res.EntryID
+			switch {
+			case res.InvoiceID != 0:
+				out.Payments.add(ToInvoice, t.Amount)
+			case res.MemberID != 0:
+				out.Payments.add(ToMember, t.Amount)
+			default:
+				out.Payments.add(ToSuspense, t.Amount)
+			}
+		}
+		if err := q.BankSetEntry(ctx, labdb.BankSetEntryParams{EntryID: sql.NullInt64{Int64: entry, Valid: entry != 0}, ID: rowID}); err != nil {
+			return out, err
 		}
 	}
 	if err := q.BankDeleteUnusedCategories(ctx); err != nil {
@@ -369,26 +417,27 @@ func ImportStatement(ctx context.Context, db *sql.DB, name, format string, st ba
 	return out, tx.Commit()
 }
 
-// postPayout moves a provider's payout from what it owed to the bank.
-func postPayout(ctx context.Context, q *labdb.Queries, source string, t bank.Transaction, by string, words Words) error {
+// postPayout moves a provider's payout from what it owed to the bank. It
+// returns the entry.
+func postPayout(ctx context.Context, q *labdb.Queries, source, sourceID string, t bank.Transaction, by string, words Words) (int64, error) {
 	accounts, err := labdb.LoadAccounts(ctx, q)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	receivable, err := EnsureAccount(ctx, q, ledger.ProviderReceivable, words.Language)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	description := t.Counterparty
 	if words.ProviderPayout != nil {
 		description = words.ProviderPayout(t.PayoutOf)
 	}
-	_, _, err = labdb.Post(ctx, q, ledger.Entry{
+	id, _, err := labdb.Post(ctx, q, ledger.Entry{
 		Date: t.BookedOn, Description: or(description, "Payout"),
-		Source: source, SourceID: t.SourceID, Counterparty: t.Counterparty, Message: t.Message, CreatedBy: by,
+		Source: source, SourceID: sourceID, Counterparty: t.Counterparty, Message: t.Message, CreatedBy: by,
 		Lines: []ledger.Line{ledger.Debit(accounts[ledger.Bank], t.Amount), ledger.Credit(receivable, t.Amount)},
 	})
-	return err
+	return id, err
 }
 
 // paymentMessage is what a person needs to match a payment: the description
@@ -398,7 +447,7 @@ func paymentMessage(t bank.Transaction) string {
 	if t.Reference == "" && t.Description != "" {
 		parts = append(parts, t.Description)
 	}
-	if t.Message != "" {
+	if t.Message != "" && !slices.Contains(parts, t.Message) {
 		parts = append(parts, t.Message)
 	}
 	return strings.Join(parts, " · ")

@@ -48,12 +48,14 @@ type BankSetting struct {
 	CreditFromDate  *date.Date
 	CreditFromSetBy sql.NullString
 	CreditFromSetAt *timestamp.Time
+	Iban            sql.NullString
 }
 
 type BankTransaction struct {
 	ID           int64
 	Source       string
-	SourceID     string
+	BankID       sql.NullString
+	ComputedID   sql.NullString
 	BookedOn     date.Date
 	ValueDate    *date.Date
 	AmountCents  money.Cents
@@ -63,6 +65,7 @@ type BankTransaction struct {
 	Reference    sql.NullString
 	Message      sql.NullString
 	CategoryID   sql.NullInt64
+	EntryID      sql.NullInt64
 	ImportedBy   sql.NullString
 	ImportedAt   timestamp.Time
 }
