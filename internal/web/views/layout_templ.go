@@ -130,7 +130,7 @@ func header() templ.Component {
 			templ_7745c5c3_Var5 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "<header class=\"site\"><style>\n\t\t\t@scope (.site) {\n\t\t\t\t:scope {\n\t\t\t\t\tborder-bottom: 2px solid var(--ink); padding: 1.6rem 0 1rem; margin-bottom: 1.75rem;\n\t\t\t\t\tdisplay: grid; grid-template-columns: auto 1fr auto; grid-template-areas: \"title nav account\";\n\t\t\t\t\talign-items: center; gap: 0.75rem 1.25rem;\n\t\t\t\t}\n\t\t\t\th1 { grid-area: title; }\n\t\t\t\t:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }\n\n\t\t\t\tnav { grid-area: nav; justify-self: end; }\n\t\t\t\tnav ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: end; gap: 0.25rem; }\n\t\t\t\tnav a {\n\t\t\t\t\tdisplay: block; padding: 0.3rem 0.8rem; border-radius: 999px; white-space: nowrap;\n\t\t\t\t\tcolor: var(--soft); text-decoration: none; font-size: 0.93rem; font-weight: 500;\n\t\t\t\t}\n\t\t\t\tnav a:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 7%, transparent); }\n\t\t\t\tnav a[aria-current] {\n\t\t\t\t\tcolor: var(--ink); font-weight: 600;\n\t\t\t\t\tbackground: color-mix(in srgb, var(--accent) 17%, transparent);\n\t\t\t\t}\n\n\t\t\t\t.account { grid-area: account; display: flex; align-items: center; gap: 0.75rem; }\n\t\t\t\t.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }\n\n\t\t\t\t/* The account button: initials, name, chevron. */\n\t\t\t\t.account > button {\n\t\t\t\t\tfont: inherit; font-size: 0.9rem; color: var(--ink); cursor: pointer; anchor-name: --account;\n\t\t\t\t\tdisplay: inline-flex; align-items: center; gap: 0.5rem; max-width: 15rem;\n\t\t\t\t\tpadding: 0.2rem 0.65rem 0.2rem 0.2rem; border-radius: 999px;\n\t\t\t\t\tborder: 1px solid var(--rule); background: var(--card);\n\t\t\t\t}\n\t\t\t\t.account > button:hover, .account > button:has(+ :popover-open) { border-color: var(--soft); }\n\t\t\t\t.avatar {\n\t\t\t\t\tflex: none; width: 1.85rem; height: 1.85rem; border-radius: 50%;\n\t\t\t\t\tdisplay: grid; place-items: center; background: var(--accent); color: var(--card);\n\t\t\t\t\tfont-size: 0.7rem; font-weight: 700; letter-spacing: 0.03em;\n\t\t\t\t}\n\t\t\t\t.name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n\t\t\t\t.chevron { flex: none; color: var(--soft); transition: rotate 0.15s; }\n\t\t\t\t.account > button:has(+ :popover-open) .chevron { rotate: 180deg; }\n\n\t\t\t\t/* The menu, anchored under the right edge of its button. */\n\t\t\t\t.menu {\n\t\t\t\t\tposition-anchor: --account; position-area: bottom span-left;\n\t\t\t\t\tinset: auto; margin: 0.45rem 0 0;\n\t\t\t\t\twidth: max-content; min-width: 15.5rem; max-width: min(20rem, calc(100vw - 2rem));\n\t\t\t\t\tpadding: 0.35rem; border: 1px solid var(--rule); border-radius: 8px;\n\t\t\t\t\tbackground: var(--card); color: var(--ink); font-size: 0.92rem;\n\t\t\t\t\tbox-shadow: 0 12px 32px -12px rgb(0 0 0 / 0.35);\n\t\t\t\t}\n\t\t\t\t.menu > p { margin: 0; padding: 0.55rem 0.7rem 0.6rem; font-weight: 600; overflow-wrap: anywhere; }\n\t\t\t\t.menu hr { border: 0; border-top: 1px solid var(--rule); margin: 0.3rem 0; }\n\t\t\t\t.menu form { margin: 0; }\n\t\t\t\t.language {\n\t\t\t\t\tdisplay: flex; align-items: center; justify-content: space-between; gap: 0.75rem;\n\t\t\t\t\tpadding: 0.4rem 0.4rem 0.4rem 0.7rem;\n\t\t\t\t}\n\t\t\t\t.language > span:first-child { color: var(--soft); font-size: 0.85rem; }\n\t\t\t\t.sign-out {\n\t\t\t\t\tfont: inherit; color: var(--ink); background: none; border: 0; cursor: pointer;\n\t\t\t\t\twidth: 100%; display: flex; align-items: center; gap: 0.55rem; text-align: left;\n\t\t\t\t\tpadding: 0.55rem 0.7rem; border-radius: 5px;\n\t\t\t\t}\n\t\t\t\t.sign-out:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }\n\t\t\t\t.sign-out svg { color: var(--soft); }\n\n\t\t\t\t/* The language switch is a segmented control, so it reads as a\n\t\t\t\t   setting rather than as more navigation. */\n\t\t\t\t.switch {\n\t\t\t\t\tdisplay: inline-flex; padding: 2px; gap: 2px; border-radius: 999px;\n\t\t\t\t\tbackground: var(--bg); border: 1px solid var(--rule);\n\t\t\t\t}\n\t\t\t\t.switch button {\n\t\t\t\t\tfont: inherit; font-size: 0.8rem; font-weight: 600; letter-spacing: 0.02em;\n\t\t\t\t\tcolor: var(--soft); background: none; border: 0; cursor: pointer;\n\t\t\t\t\tpadding: 0.2rem 0.7rem; border-radius: 999px;\n\t\t\t\t}\n\t\t\t\t.switch button:hover { color: var(--ink); }\n\t\t\t\t.switch button[aria-current] {\n\t\t\t\t\tcursor: default; color: var(--ink); background: var(--card);\n\t\t\t\t\tbox-shadow: 0 0 0 1px var(--rule), 0 1px 2px rgb(0 0 0 / 0.12);\n\t\t\t\t}\n\n\t\t\t\t.sign-in {\n\t\t\t\t\tdisplay: inline-block; padding: 0.35rem 0.95rem; border-radius: 5px; white-space: nowrap;\n\t\t\t\t\tbackground: var(--accent); color: var(--card); text-decoration: none; font-size: 0.92rem; font-weight: 600;\n\t\t\t\t}\n\t\t\t\t.sign-in:hover { background: color-mix(in srgb, var(--accent) 85%, var(--ink)); }\n\n\t\t\t\t/* Phones: the name hides behind the initials, the pages get a row\n\t\t\t\t   of their own, and everything grows to a comfortable tap size. */\n\t\t\t\t@media (max-width: 48rem) {\n\t\t\t\t\t:scope { grid-template-columns: 1fr auto; grid-template-areas: \"title account\" \"nav nav\"; padding-top: 1.1rem; row-gap: 0.6rem; }\n\t\t\t\t\th1 { font-size: 1.3rem; }\n\t\t\t\t\tnav { justify-self: stretch; margin: 0 -0.5rem; overflow-x: auto; }\n\t\t\t\t\tnav ul { flex-wrap: nowrap; justify-content: start; }\n\t\t\t\t\tnav a { padding: 0.55rem 0.9rem; }\n\t\t\t\t\t.account > button { padding: 0.15rem; gap: 0; }\n\t\t\t\t\t.avatar { width: 2.35rem; height: 2.35rem; font-size: 0.8rem; }\n\t\t\t\t\t.name, .chevron { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }\n\t\t\t\t\t.sign-out { padding: 0.75rem 0.7rem; }\n\t\t\t\t\t.switch button { padding: 0.5rem 0.8rem; }\n\t\t\t\t\t.sign-in { padding: 0.55rem 0.9rem; }\n\t\t\t\t\t/* Signed out, the switch and the button need a row of their own. */\n\t\t\t\t\t:scope:has(.sign-in) { grid-template-columns: 1fr; grid-template-areas: \"title\" \"account\"; }\n\t\t\t\t\t:scope:has(.sign-in) .account { justify-content: space-between; }\n\t\t\t\t}\n\n\t\t\t\t/* Without anchor positioning the menu cannot follow its button,\n\t\t\t\t   so it becomes a small dialog: centred over a dimmed page, or a\n\t\t\t\t   sheet along the bottom edge on a phone. */\n\t\t\t\t@supports not (position-area: bottom) {\n\t\t\t\t\t.menu { inset: 0; margin: auto; height: max-content; }\n\t\t\t\t\t.menu::backdrop { background: rgb(0 0 0 / 0.35); }\n\t\t\t\t\t@media (max-width: 48rem) {\n\t\t\t\t\t\t.menu {\n\t\t\t\t\t\t\tinset: auto 0 0; margin: 0; width: auto; max-width: none;\n\t\t\t\t\t\t\tborder-radius: 12px 12px 0 0; padding: 0.5rem 0.5rem calc(0.75rem + env(safe-area-inset-bottom));\n\t\t\t\t\t\t}\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t</style><h1>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "<header class=\"site\"><style>\n\t\t\t@scope (.site) {\n\t\t\t\t:scope {\n\t\t\t\t\tborder-bottom: 2px solid var(--ink); padding: 1.6rem 0 1rem; margin-bottom: 1.75rem;\n\t\t\t\t\tdisplay: grid; grid-template-columns: auto 1fr auto; grid-template-areas: \"title nav account\";\n\t\t\t\t\talign-items: center; gap: 0.75rem 1.25rem;\n\t\t\t\t}\n\t\t\t\th1 { grid-area: title; }\n\t\t\t\t:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }\n\n\t\t\t\tnav { grid-area: nav; justify-self: end; }\n\t\t\t\tnav ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: end; gap: 0.25rem; }\n\t\t\t\tnav a {\n\t\t\t\t\tdisplay: block; padding: 0.3rem 0.8rem; border-radius: 999px; white-space: nowrap;\n\t\t\t\t\tcolor: var(--soft); text-decoration: none; font-size: 0.93rem; font-weight: 500;\n\t\t\t\t}\n\t\t\t\tnav a:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 7%, transparent); }\n\t\t\t\tnav a[aria-current] {\n\t\t\t\t\tcolor: var(--ink); font-weight: 600;\n\t\t\t\t\tbackground: color-mix(in srgb, var(--accent) 17%, transparent);\n\t\t\t\t}\n\n\t\t\t\t.account { grid-area: account; display: flex; align-items: center; gap: 0.75rem; }\n\t\t\t\t.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }\n\n\t\t\t\t/* The account button: initials, name, chevron. */\n\t\t\t\t.account > button {\n\t\t\t\t\tfont: inherit; font-size: 0.9rem; color: var(--ink); cursor: pointer; anchor-name: --account;\n\t\t\t\t\tdisplay: inline-flex; align-items: center; gap: 0.5rem; max-width: 15rem;\n\t\t\t\t\tpadding: 0.2rem 0.65rem 0.2rem 0.2rem; border-radius: 999px;\n\t\t\t\t\tborder: 1px solid var(--rule); background: var(--card);\n\t\t\t\t}\n\t\t\t\t.account > button:hover, .account > button:has(+ :popover-open) { border-color: var(--soft); }\n\t\t\t\t.avatar {\n\t\t\t\t\tflex: none; width: 1.85rem; height: 1.85rem; border-radius: 50%;\n\t\t\t\t\tdisplay: grid; place-items: center; background: var(--accent); color: var(--card);\n\t\t\t\t\tfont-size: 0.7rem; font-weight: 700; letter-spacing: 0.03em;\n\t\t\t\t}\n\t\t\t\t.name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n\t\t\t\t.chevron { flex: none; color: var(--soft); transition: rotate 0.15s; }\n\t\t\t\t.account > button:has(+ :popover-open) .chevron { rotate: 180deg; }\n\n\t\t\t\t/* The menu, anchored under the right edge of its button. */\n\t\t\t\t.menu {\n\t\t\t\t\tposition-anchor: --account; position-area: bottom span-left;\n\t\t\t\t\tinset: auto; margin: 0.45rem 0 0;\n\t\t\t\t\twidth: max-content; min-width: 15.5rem; max-width: min(20rem, calc(100vw - 2rem));\n\t\t\t\t\tpadding: 0.35rem; border: 1px solid var(--rule); border-radius: 8px;\n\t\t\t\t\tbackground: var(--card); color: var(--ink); font-size: 0.92rem;\n\t\t\t\t\tbox-shadow: 0 12px 32px -12px rgb(0 0 0 / 0.35);\n\t\t\t\t}\n\t\t\t\t.menu > p { margin: 0; padding: 0.55rem 0.7rem 0.6rem; font-weight: 600; overflow-wrap: anywhere; }\n\t\t\t\t.menu hr { border: 0; border-top: 1px solid var(--rule); margin: 0.3rem 0; }\n\t\t\t\t.menu form { margin: 0; }\n\t\t\t\t.language {\n\t\t\t\t\tdisplay: flex; align-items: center; justify-content: space-between; gap: 0.75rem;\n\t\t\t\t\tpadding: 0.4rem 0.4rem 0.4rem 0.7rem;\n\t\t\t\t}\n\t\t\t\t.language > span:first-child { color: var(--soft); font-size: 0.85rem; }\n\t\t\t\t.sign-out {\n\t\t\t\t\tfont: inherit; color: var(--ink); background: none; border: 0; cursor: pointer;\n\t\t\t\t\twidth: 100%; display: flex; align-items: center; gap: 0.55rem; text-align: left;\n\t\t\t\t\tpadding: 0.55rem 0.7rem; border-radius: 5px;\n\t\t\t\t}\n\t\t\t\t.sign-out:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }\n\t\t\t\t.sign-out svg { color: var(--soft); }\n\n\t\t\t\t/* The language switch is a segmented control, so it reads as a\n\t\t\t\t   setting rather than as more navigation. */\n\t\t\t\t.switch {\n\t\t\t\t\tdisplay: inline-flex; padding: 2px; gap: 2px; border-radius: 999px;\n\t\t\t\t\tbackground: var(--bg); border: 1px solid var(--rule);\n\t\t\t\t}\n\t\t\t\t.switch button {\n\t\t\t\t\tfont: inherit; font-size: 0.8rem; font-weight: 600; letter-spacing: 0.02em;\n\t\t\t\t\tcolor: var(--soft); background: none; border: 0; cursor: pointer;\n\t\t\t\t\tpadding: 0.2rem 0.7rem; border-radius: 999px;\n\t\t\t\t}\n\t\t\t\t.switch button:hover { color: var(--ink); }\n\t\t\t\t.switch button[aria-current] {\n\t\t\t\t\tcursor: default; color: var(--ink); background: var(--card);\n\t\t\t\t\tbox-shadow: 0 0 0 1px var(--rule), 0 1px 2px rgb(0 0 0 / 0.12);\n\t\t\t\t}\n\n\t\t\t\t.sign-in {\n\t\t\t\t\tdisplay: inline-block; padding: 0.35rem 0.95rem; border-radius: 5px; white-space: nowrap;\n\t\t\t\t\tbackground: var(--accent); color: var(--card); text-decoration: none; font-size: 0.92rem; font-weight: 600;\n\t\t\t\t}\n\t\t\t\t.sign-in:hover { background: color-mix(in srgb, var(--accent) 85%, var(--ink)); }\n\n\t\t\t\t/* Phones: the name hides behind the initials, the pages get a row\n\t\t\t\t   of their own, and everything grows to a comfortable tap size. */\n\t\t\t\t@media (max-width: 48rem) {\n\t\t\t\t\t:scope { grid-template-columns: 1fr auto; grid-template-areas: \"title account\" \"nav nav\"; padding-top: 1.1rem; row-gap: 0.6rem; }\n\t\t\t\t\th1 { font-size: 1.3rem; }\n\t\t\t\t\tnav { justify-self: stretch; margin: 0 -0.5rem; }\n\t\t\t\t\tnav ul { justify-content: start; }\n\t\t\t\t\tnav a { padding: 0.55rem 0.9rem; }\n\t\t\t\t\t.account > button { padding: 0.15rem; gap: 0; }\n\t\t\t\t\t.avatar { width: 2.35rem; height: 2.35rem; font-size: 0.8rem; }\n\t\t\t\t\t.name, .chevron { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }\n\t\t\t\t\t.sign-out { padding: 0.75rem 0.7rem; }\n\t\t\t\t\t.switch button { padding: 0.5rem 0.8rem; }\n\t\t\t\t\t.sign-in { padding: 0.55rem 0.9rem; }\n\t\t\t\t\t/* Signed out, the switch and the button need a row of their own. */\n\t\t\t\t\t:scope:has(.sign-in) { grid-template-columns: 1fr; grid-template-areas: \"title\" \"account\"; }\n\t\t\t\t\t:scope:has(.sign-in) .account { justify-content: space-between; }\n\t\t\t\t}\n\n\t\t\t\t/* Without anchor positioning the menu cannot follow its button,\n\t\t\t\t   so it becomes a small dialog: centred over a dimmed page, or a\n\t\t\t\t   sheet along the bottom edge on a phone. */\n\t\t\t\t@supports not (position-area: bottom) {\n\t\t\t\t\t.menu { inset: 0; margin: auto; height: max-content; }\n\t\t\t\t\t.menu::backdrop { background: rgb(0 0 0 / 0.35); }\n\t\t\t\t\t@media (max-width: 48rem) {\n\t\t\t\t\t\t.menu {\n\t\t\t\t\t\t\tinset: auto 0 0; margin: 0; width: auto; max-width: none;\n\t\t\t\t\t\t\tborder-radius: 12px 12px 0 0; padding: 0.5rem 0.5rem calc(0.75rem + env(safe-area-inset-bottom));\n\t\t\t\t\t\t}\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t</style><h1>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -243,6 +243,22 @@ func navigation(v *auth.Viewer) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
+				templ_7745c5c3_Err = navLink("/finance", i18n.F(ctx).Finance).Render(ctx, templ_7745c5c3_Buffer)
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 17, " ")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				templ_7745c5c3_Err = navLink("/import", i18n.B(ctx).Import).Render(ctx, templ_7745c5c3_Buffer)
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, " ")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
 				templ_7745c5c3_Err = navLink("/api/docs", i18n.T(ctx).APIDocs).Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
@@ -260,7 +276,7 @@ func navigation(v *auth.Viewer) templ.Component {
 					return templ_7745c5c3_Err
 				}
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 17, "</ul></nav>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "</ul></nav>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -290,20 +306,20 @@ func navLink(href, label string) templ.Component {
 			templ_7745c5c3_Var10 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "<li><a href=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, "<li><a href=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var11 templ.SafeURL
 		templ_7745c5c3_Var11, templ_7745c5c3_Err = templ.JoinURLErrs(templ.URL(href))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/layout.templ`, Line: 203, Col: 30}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/layout.templ`, Line: 205, Col: 30}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var11))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 21, "\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -311,20 +327,20 @@ func navLink(href, label string) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, ">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, ">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var12 string
 		templ_7745c5c3_Var12, templ_7745c5c3_Err = templ.JoinStringErrs(label)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/layout.templ`, Line: 203, Col: 66}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/layout.templ`, Line: 205, Col: 66}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var12))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 21, "</a></li>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, "</a></li>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -353,7 +369,7 @@ func accountMenu(v *auth.Viewer) templ.Component {
 			templ_7745c5c3_Var13 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "<div class=\"account\"><button type=\"button\" popovertarget=\"account-menu\"><span class=\"avatar\" aria-hidden=\"true\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, "<div class=\"account\"><button type=\"button\" popovertarget=\"account-menu\"><span class=\"avatar\" aria-hidden=\"true\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -361,58 +377,58 @@ func accountMenu(v *auth.Viewer) templ.Component {
 			var templ_7745c5c3_Var14 string
 			templ_7745c5c3_Var14, templ_7745c5c3_Err = templ.JoinStringErrs(s)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/layout.templ`, Line: 211, Col: 8}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/layout.templ`, Line: 213, Col: 8}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var14))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		} else {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, "<svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\"><circle cx=\"8\" cy=\"5.5\" r=\"2.75\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\"></circle><path d=\"M2.75 14c.6-2.7 2.7-4.25 5.25-4.25S12.65 11.3 13.25 14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\"></path></svg>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, "<svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\"><circle cx=\"8\" cy=\"5.5\" r=\"2.75\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\"></circle><path d=\"M2.75 14c.6-2.7 2.7-4.25 5.25-4.25S12.65 11.3 13.25 14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\"></path></svg>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, "</span> <span class=\"name\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 26, "</span> <span class=\"name\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var15 string
 		templ_7745c5c3_Var15, templ_7745c5c3_Err = templ.JoinStringErrs(accountName(ctx, v))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/layout.templ`, Line: 216, Col: 43}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/layout.templ`, Line: 218, Col: 43}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var15))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, "</span> <svg class=\"chevron\" viewBox=\"0 0 12 12\" width=\"12\" height=\"12\" aria-hidden=\"true\"><path d=\"M2.5 4.5 6 8l3.5-3.5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"></path></svg></button><div id=\"account-menu\" class=\"menu\" popover><p>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 27, "</span> <svg class=\"chevron\" viewBox=\"0 0 12 12\" width=\"12\" height=\"12\" aria-hidden=\"true\"><path d=\"M2.5 4.5 6 8l3.5-3.5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"></path></svg></button><div id=\"account-menu\" class=\"menu\" popover><p>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var16 string
 		templ_7745c5c3_Var16, templ_7745c5c3_Err = templ.JoinStringErrs(accountName(ctx, v))
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/layout.templ`, Line: 220, Col: 27}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/layout.templ`, Line: 222, Col: 27}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var16))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 26, "</p><hr><form method=\"post\" action=\"/lang\" class=\"language\"><span id=\"language-label\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 28, "</p><hr><form method=\"post\" action=\"/lang\" class=\"language\"><span id=\"language-label\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var17 string
 		templ_7745c5c3_Var17, templ_7745c5c3_Err = templ.JoinStringErrs(i18n.T(ctx).LanguageLabel)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/layout.templ`, Line: 223, Col: 57}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/layout.templ`, Line: 225, Col: 57}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var17))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 27, "</span> <span class=\"switch\" role=\"group\" aria-labelledby=\"language-label\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 29, "</span> <span class=\"switch\" role=\"group\" aria-labelledby=\"language-label\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -420,20 +436,20 @@ func accountMenu(v *auth.Viewer) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 28, "</span></form><hr><form method=\"post\" action=\"/auth/logout\"><button type=\"submit\" class=\"sign-out\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" aria-hidden=\"true\"><path d=\"M6 2.5H3.5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1H6M10.5 11 13.5 8l-3-3M13.5 8H6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"></path></svg> ")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 30, "</span></form><hr><form method=\"post\" action=\"/auth/logout\"><button type=\"submit\" class=\"sign-out\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" aria-hidden=\"true\"><path d=\"M6 2.5H3.5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1H6M10.5 11 13.5 8l-3-3M13.5 8H6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"></path></svg> ")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var18 string
 		templ_7745c5c3_Var18, templ_7745c5c3_Err = templ.JoinStringErrs(i18n.T(ctx).SignOut)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/layout.templ`, Line: 233, Col: 26}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/layout.templ`, Line: 235, Col: 26}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var18))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 29, "</button></form></div></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 31, "</button></form></div></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -467,20 +483,20 @@ func languageButtons(short bool) templ.Component {
 		ctx = templ.ClearChildren(ctx)
 		for _, l := range i18n.Languages {
 			if l == i18n.FromContext(ctx) {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 30, "<button type=\"button\" aria-current=\"true\" lang=\"")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 32, "<button type=\"button\" aria-current=\"true\" lang=\"")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var20 string
 				templ_7745c5c3_Var20, templ_7745c5c3_Err = templ.JoinStringErrs(string(l))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/layout.templ`, Line: 246, Col: 61}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/layout.templ`, Line: 248, Col: 61}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var20))
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 31, "\">")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 33, "\">")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -488,38 +504,38 @@ func languageButtons(short bool) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 32, "</button>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 34, "</button>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 			} else {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 33, "<button type=\"submit\" name=\"lang\" value=\"")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 35, "<button type=\"submit\" name=\"lang\" value=\"")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var21 string
 				templ_7745c5c3_Var21, templ_7745c5c3_Err = templ.JoinStringErrs(string(l))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/layout.templ`, Line: 250, Col: 54}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/layout.templ`, Line: 252, Col: 54}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var21))
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 34, "\" lang=\"")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 36, "\" lang=\"")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var22 string
 				templ_7745c5c3_Var22, templ_7745c5c3_Err = templ.JoinStringErrs(string(l))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/layout.templ`, Line: 250, Col: 73}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/layout.templ`, Line: 252, Col: 73}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var22))
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 35, "\">")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 37, "\">")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -527,7 +543,7 @@ func languageButtons(short bool) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 36, "</button>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 38, "</button>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -562,26 +578,26 @@ func languageName(l i18n.Lang, short bool) templ.Component {
 			var templ_7745c5c3_Var24 string
 			templ_7745c5c3_Var24, templ_7745c5c3_Err = templ.JoinStringErrs(strings.ToUpper(string(l)))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/layout.templ`, Line: 259, Col: 30}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/layout.templ`, Line: 261, Col: 30}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var24))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 37, "<span class=\"vh\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 39, "<span class=\"vh\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var25 string
 			templ_7745c5c3_Var25, templ_7745c5c3_Err = templ.JoinStringErrs(" " + i18n.For(l).LanguageName)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/layout.templ`, Line: 259, Col: 81}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/layout.templ`, Line: 261, Col: 81}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var25))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 38, "</span>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 40, "</span>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -589,7 +605,7 @@ func languageName(l i18n.Lang, short bool) templ.Component {
 			var templ_7745c5c3_Var26 string
 			templ_7745c5c3_Var26, templ_7745c5c3_Err = templ.JoinStringErrs(i18n.For(l).LanguageName)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/layout.templ`, Line: 261, Col: 28}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/layout.templ`, Line: 263, Col: 28}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var26))
 			if templ_7745c5c3_Err != nil {
@@ -609,14 +625,16 @@ func WithPath(ctx context.Context, path string) context.Context {
 }
 
 // current marks a navigation link: aria-current="page" on the link to this
-// very page, and "true" on the link to the section it is part of (a member's
-// page is part of the member list).
+// very page, and "true" on the link to the section it is part of: the pages
+// under it (the finance transactions are part of Finance), and a member's page,
+// which is part of the member list.
 func current(ctx context.Context, href string) templ.Attributes {
 	path, _ := ctx.Value(pathKey{}).(string)
 	switch {
 	case path == href:
 		return templ.Attributes{"aria-current": "page"}
-	case href == "/" && strings.HasPrefix(path, "/members/"):
+	case href != "/" && strings.HasPrefix(path, href+"/"),
+		href == "/" && strings.HasPrefix(path, "/members/"):
 		return templ.Attributes{"aria-current": "true"}
 	}
 	return nil

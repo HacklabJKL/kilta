@@ -30,6 +30,43 @@ type Account struct {
 	Archived int64
 }
 
+type BankBalance struct {
+	AsOf        date.Date
+	AmountCents money.Cents
+	RecordedBy  sql.NullString
+	RecordedAt  timestamp.Time
+}
+
+type BankCategory struct {
+	ID   int64
+	Name string
+}
+
+type BankSetting struct {
+	ID              int64
+	BusinessID      sql.NullString
+	CreditFromDate  *date.Date
+	CreditFromSetBy sql.NullString
+	CreditFromSetAt *timestamp.Time
+}
+
+type BankTransaction struct {
+	ID           int64
+	Source       string
+	SourceID     string
+	BookedOn     date.Date
+	ValueDate    *date.Date
+	AmountCents  money.Cents
+	Kind         sql.NullString
+	Counterparty sql.NullString
+	Description  sql.NullString
+	Reference    sql.NullString
+	Message      sql.NullString
+	CategoryID   sql.NullInt64
+	ImportedBy   sql.NullString
+	ImportedAt   timestamp.Time
+}
+
 type DirectoryChange struct {
 	ID          int64
 	ChangedAt   timestamp.Time

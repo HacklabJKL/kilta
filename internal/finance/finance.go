@@ -1,0 +1,150 @@
+// Package finance is the lab's bank account as a whole: the bank's
+// statements stored as they are, with the bank's categories, and members
+// credited from the payments on them.
+//
+// It works on bank.Statement only. Which bank or file format a statement came
+// from is internal/importer's business.
+//
+// Bank data credits members: a payment carrying a member's reference is that
+// member's payment, through labdb's payment posting, as one of Kilta's own
+// would be. That makes one rule essential. Members brought over from the old
+// register came with an opening balance that already counts every payment up
+// to the day they were brought over. So each lab has a day from which bank
+// payments credit members (Setting.CreditFrom): it must come after every
+// entry brought over from the register, and it is set once and never moved.
+// Rows before it are stored for the finance view and never posted.
+package finance
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+
+	"github.com/HacklabJKL/kilta/internal/date"
+	"github.com/HacklabJKL/kilta/internal/db/labdb"
+)
+
+// RegistrySource marks the entries brought over from the old register.
+const RegistrySource = "registry"
+
+// Setting is how the lab's bank data is imported.
+type Setting struct {
+	// The Business ID whose account this is; "" until a statement names it.
+	BusinessID string
+	// Bank payments on or after this day credit members; nil until it is
+	// set.
+	CreditFrom *date.Date
+	SetBy      string
+}
+
+// LoadSetting reads the lab's setting.
+func LoadSetting(ctx context.Context, q *labdb.Queries) (Setting, error) {
+	s, err := q.BankSetting(ctx)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Setting{}, nil
+	}
+	if err != nil {
+		return Setting{}, err
+	}
+	return Setting{BusinessID: s.BusinessID.String, CreditFrom: s.CreditFromDate, SetBy: s.CreditFromSetBy.String}, nil
+}
+
+// IssueCode says what stops a statement, or is worth a look. The words for
+// each are in internal/i18n.
+type IssueCode string
+
+// What stops a statement.
+const (
+	// The statement is for another Business ID than the lab's. Text: the
+	// lab's.
+	OtherBusiness IssueCode = "other-business"
+	// No day to credit members from has been set, or given.
+	NoCreditFrom IssueCode = "no-credit-from"
+	// The day given is not after the last entry brought over from the
+	// register. Date: that entry's day.
+	CreditFromTooEarly IssueCode = "credit-from-too-early"
+	// The file itself has problems; they are listed with it. N.
+	FileProblems IssueCode = "file-problems"
+)
+
+// Worth a look.
+const (
+	// Rows stored for the statement's period that it no longer lists. N.
+	Missing IssueCode = "missing"
+	// Money in before the day members are credited from: stored only. N,
+	// Date: that day.
+	BeforeCreditFrom IssueCode = "before-credit-from"
+)
+
+// Issue is one thing about a statement.
+type Issue struct {
+	Code IssueCode `json:"code"`
+	N    int       `json:"n,omitempty"`
+	Text string    `json:"text,omitempty"`
+	Date date.Date `json:"date,omitempty"`
+}
+
+// CheckCreditFrom refuses a day to credit members from that is not after
+// every entry brought over from the old register. It returns the blocking
+// issue, or nil.
+func CheckCreditFrom(ctx context.Context, q *labdb.Queries, from date.Date) (*Issue, error) {
+	last, err := q.BankLastRegistryEntry(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if last != nil && from <= *last {
+		return &Issue{Code: CreditFromTooEarly, Date: *last}, nil
+	}
+	return nil, nil
+}
+
+// SuggestCreditFrom is the day after the last entry brought over from the
+// old register, or today if there are none.
+func SuggestCreditFrom(ctx context.Context, q *labdb.Queries, today date.Date) (date.Date, error) {
+	last, err := q.BankLastRegistryEntry(ctx)
+	if err != nil || last == nil {
+		return today, err
+	}
+	return date.DaysAfter(*last, 1), nil
+}
+
+// SetCreditFrom sets the day members are credited from, once. Setting it
+// again to the same day is fine; to another day is an error.
+func SetCreditFrom(ctx context.Context, q *labdb.Queries, from date.Date, by string) error {
+	s, err := LoadSetting(ctx, q)
+	if err != nil {
+		return err
+	}
+	if s.CreditFrom != nil {
+		if *s.CreditFrom != from {
+			return fmt.Errorf("members are already credited from bank data from %s", *s.CreditFrom)
+		}
+		return nil
+	}
+	if issue, err := CheckCreditFrom(ctx, q, from); err != nil {
+		return err
+	} else if issue != nil {
+		return fmt.Errorf("bank data cannot credit members from %s: an entry from the old register is dated %s", from, issue.Date)
+	}
+	return q.BankSetCreditFrom(ctx, labdb.BankSetCreditFromParams{CreditFromDate: &from, SetBy: optional(by)})
+}
+
+// Words are the lab's words for what an import writes into its books.
+type Words struct {
+	BankPayment string // a payment from the bank: "Pankkimaksu"
+	// A payment through a provider, by the provider's name ("ePassi-maksu"),
+	// and a provider paying out, by its source.
+	ProviderPayment func(name string) string
+	ProviderPayout  func(source string) string
+	Language        string // for the names of accounts an import creates
+}
+
+func or(s, fallback string) string {
+	if s != "" {
+		return s
+	}
+	return fallback
+}
+
+func optional(s string) sql.NullString { return sql.NullString{String: s, Valid: s != ""} }

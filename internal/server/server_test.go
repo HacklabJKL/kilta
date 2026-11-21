@@ -119,6 +119,10 @@ func TestHeaderMarksTheCurrentPage(t *testing.T) {
 	if member := get(h, jkl, "/members/1").Body.String(); !strings.Contains(member, `<a href="/" aria-current="true">Jäsenet</a>`) {
 		t.Error("a member's page should mark Members as the section it is in")
 	}
+	// The pages under Finance are part of it.
+	if page := get(h, jkl, "/finance/transactions").Body.String(); !strings.Contains(page, `<a href="/finance" aria-current="true">Talous</a>`) {
+		t.Error("the transactions page should mark Finance as the section it is in")
+	}
 }
 
 func TestMemberPageAndAPIAgree(t *testing.T) {
