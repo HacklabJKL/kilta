@@ -10,5 +10,6 @@ admin_ssh_keys = [
   "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAjvYXha2uRnqK8JuEWVVWoZZbV7ytRkim+j9F1x6OCg Hacklab ",
 ]
 
-# Stavanger: neither Helsinki zone is available on UpCloud trial accounts.
-zone = "no-svg1"
+# Warsaw: UpCloud trial accounts can create nothing in either Helsinki zone,
+# nor, since November 2026, in Stavanger (no-svg1).
+zone = "pl-waw1"
