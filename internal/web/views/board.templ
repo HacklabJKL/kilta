@@ -277,9 +277,9 @@ templ historyTable(history []HistoryLine) {
 templ NewMemberPage(f NewMemberForm, msg string) {
 	@Layout(i18n.T(ctx).NewMember) {
 		<p><a href="/">← { i18n.T(ctx).AllMembers }</a></p>
-		<section class="board">
+		<section class="board task" aria-labelledby="new-member">
 			@formStyles()
-			<h2>{ i18n.T(ctx).NewMember }</h2>
+			<h2 id="new-member">{ i18n.T(ctx).NewMember }</h2>
 			@problem(msg)
 			<form method="post" action="/members">
 				@detailFields(DetailsForm{
