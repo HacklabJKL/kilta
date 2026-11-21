@@ -1,9 +1,14 @@
-// Package holvitest writes fake Holvi accounting journals and Epassi exports
+// Package holvitest writes fake Holvi accounting journals, account
+// statements and Epassi exports
 // for tests, the way the real ones are written. Never put real exports in
 // tests: they are people's names and payments.
 package holvitest
 
 import (
+	"fmt"
+	"strconv"
+	"strings"
+
 	"github.com/HacklabJKL/kilta/internal/importer/xlsx/xlsxtest"
 )
 
@@ -77,4 +82,86 @@ func Epassi(rows []EpassiRow, swedish bool) []byte {
 	}
 	sheet = append(sheet, []any{"Summa", num("999.99"), num("9.99"), num("990.00")})
 	return xlsxtest.Workbook(d, sheet)
+}
+
+// IBAN is the fake association's account.
+const IBAN = "FI2112345600000785"
+
+// StatementRow is one row of an account statement. Booked is "2 Jan 2025";
+// Value the value date if it differs; Amount as Holvi writes it.
+type StatementRow struct {
+	Booked, Value, Amount, Currency, Counterparty, Description, Reference, Message, FilingID string
+}
+
+// StatementOptions change the statement's header.
+type StatementOptions struct {
+	IBAN string // IBAN if empty; "-" to leave it out
+	// The totals Holvi writes at the top; the rows' own if both are empty.
+	CreditsVolume, CreditsCount string
+}
+
+// Statement is an account statement as Holvi writes it: inline strings,
+// amounts and totals as numbers.
+func Statement(rows []StatementRow, o StatementOptions) []byte {
+	iban := o.IBAN
+	switch iban {
+	case "":
+		iban = IBAN
+	case "-":
+		iban = ""
+	}
+	var inC, outC int64
+	var nIn, nOut int
+	for _, r := range rows {
+		c := cents(r.Amount)
+		if c > 0 {
+			inC, nIn = inC+c, nIn+1
+		} else if c < 0 {
+			outC, nOut = outC+c, nOut+1
+		}
+	}
+	creditsVolume, creditsCount := o.CreditsVolume, o.CreditsCount
+	if creditsVolume == "" && creditsCount == "" {
+		creditsVolume, creditsCount = euros(inC), strconv.Itoa(nIn)
+	}
+	sheet := [][]any{
+		{"IBAN", iban, "Account type", "debit"},
+		{},
+		{"Total credits", "Total volume of credits", "Total count of credits"},
+		{"", xlsxtest.Number(creditsVolume), xlsxtest.Number(creditsCount)},
+		{"Total debits", "Total volume of debits", "Total count of debits"},
+		{"", xlsxtest.Number(euros(outC)), xlsxtest.Number(strconv.Itoa(nOut))},
+		{},
+		{"Value date", "Booking date", "Amount", "Currency", "Counterparty", "Description", "Reference", "Message", "Filing ID"},
+	}
+	for _, r := range rows {
+		value, currency := r.Value, r.Currency
+		if value == "" {
+			value = r.Booked
+		}
+		if currency == "" {
+			currency = "EUR"
+		}
+		sheet = append(sheet, []any{value, r.Booked, xlsxtest.Number(r.Amount), currency, r.Counterparty, r.Description, r.Reference, r.Message, r.FilingID})
+	}
+	return xlsxtest.Workbook(xlsxtest.Inline, sheet)
+}
+
+// cents reads "-18.83" as -1883; the helpers' amounts are always well formed.
+func cents(s string) int64 {
+	whole, frac, _ := strings.Cut(s, ".")
+	frac = (frac + "00")[:2]
+	n, _ := strconv.ParseInt(whole+frac, 10, 64)
+	if strings.HasPrefix(whole, "-") && n > 0 {
+		n = -n
+	}
+	return n
+}
+
+func euros(c int64) string {
+	sign := ""
+	if c < 0 {
+		sign, c = "-", -c
+	}
+	return fmt.Sprintf("%s%d.%02d", sign, c/100, c%100)
 }

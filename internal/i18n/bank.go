@@ -37,6 +37,7 @@ type BankMessages struct {
 	Added         func(n int) string
 	Posted        func(p finance.Posting, n int) string
 	Recategorised func(n int) string
+	Paired        func(n int) string
 	FileFacts     func(p finance.Plan) string
 
 	// What an import writes into the lab's books, in the lab's language.
@@ -100,6 +101,8 @@ func bankIssueFI(i finance.Issue) string {
 	switch i.Code {
 	case finance.OtherBusiness:
 		return "Tiedosto on toisen Y-tunnuksen tililtä. Tämän labin tunnus on " + i.Text + "."
+	case finance.OtherAccount:
+		return "Tiedosto on toiselta tililtä. Tämän labin tili on " + i.Text + "."
 	case finance.CreditFromTooEarly:
 		return "Päivän on oltava alkusaldojen (" + dmy(string(i.Date)) + ") jälkeen."
 	case finance.FileProblems:
@@ -116,6 +119,8 @@ func bankIssueEN(i finance.Issue) string {
 	switch i.Code {
 	case finance.OtherBusiness:
 		return "This file is from another Business ID's account. This lab's is " + i.Text + "."
+	case finance.OtherAccount:
+		return "This file is from another account. This lab's is " + i.Text + "."
 	case finance.CreditFromTooEarly:
 		return "The day must come after the opening balances (" + dmy(string(i.Date)) + ")."
 	case finance.FileProblems:
@@ -142,6 +147,16 @@ func bankProblemFI(p bank.Problem) string {
 		return fmt.Sprintf("Rivi %d: summan etumerkki ei sovi tyyppiin %s.", p.Row, p.Text)
 	case holvi.OutsidePeriod:
 		return fmt.Sprintf("Rivi %d: päivä %s on ajanjakson ulkopuolella.", p.Row, dmy(p.Text))
+	case holvi.NoIBAN:
+		return "IBAN puuttuu."
+	case holvi.NoFilingID:
+		return fmt.Sprintf("Rivi %d: ei arkistointitunnusta (Filing ID).", p.Row)
+	case holvi.SameIDTwice:
+		return fmt.Sprintf("Rivi %d: sama arkistointitunnus kahdesti: %s", p.Row, p.Text)
+	case holvi.OtherMoney:
+		return fmt.Sprintf("Rivi %d: valuutta ei ole euro: %s", p.Row, p.Text)
+	case holvi.TotalsDiffer:
+		return "Rivien summat eivät täsmää tiedoston alussa oleviin yhteissummiin (" + p.Text + "). Lataa tiedosto uudelleen."
 	case epassi.NoID:
 		return fmt.Sprintf("Rivi %d: ei veloituksen tunnusta.", p.Row)
 	case epassi.BadAmount:
@@ -168,6 +183,16 @@ func bankProblemEN(p bank.Problem) string {
 		return fmt.Sprintf("Row %d: the amount's sign does not fit the type %s.", p.Row, p.Text)
 	case holvi.OutsidePeriod:
 		return fmt.Sprintf("Row %d: %s is outside the period.", p.Row, dmy(p.Text))
+	case holvi.NoIBAN:
+		return "No IBAN."
+	case holvi.NoFilingID:
+		return fmt.Sprintf("Row %d: no filing ID.", p.Row)
+	case holvi.SameIDTwice:
+		return fmt.Sprintf("Row %d: the same filing ID twice: %s", p.Row, p.Text)
+	case holvi.OtherMoney:
+		return fmt.Sprintf("Row %d: the currency is not euro: %s", p.Row, p.Text)
+	case holvi.TotalsDiffer:
+		return "The rows do not add up to the totals at the top of the file (" + p.Text + "). Download it again."
 	case epassi.NoID:
 		return fmt.Sprintf("Row %d: no payment id.", p.Row)
 	case epassi.BadAmount:
@@ -180,26 +205,30 @@ func bankProblemEN(p bank.Problem) string {
 	return fmt.Sprintf("Row %d: %s %s", p.Row, p.Code, p.Text)
 }
 
-// formatShort is a format's name in a list of files.
-func formatShort(id string) string {
-	switch id {
-	case holvi.Format:
-		return "Holvi"
-	case epassi.Format:
-		return epassi.Name
+// fileFacts is a file's format, by its short name, and what it covers: the
+// period, as the file says or else as its rows span, or the number of
+// payments.
+func fileFacts(p finance.Plan, names map[string]string, payments func(n int) string) string {
+	out := names[p.Format]
+	if out == "" {
+		out = p.Format
 	}
-	return id
-}
-
-// fileFacts is a file's format and what it covers: the period, or the
-// number of payments.
-func fileFacts(p finance.Plan, payments func(n int) string) string {
-	out := formatShort(p.Format)
+	from, to := p.Statement.From, p.Statement.To
+	if from == "" {
+		for _, t := range p.Statement.Transactions {
+			if from == "" || t.BookedOn < from {
+				from = t.BookedOn
+			}
+			if t.BookedOn > to {
+				to = t.BookedOn
+			}
+		}
+	}
 	switch {
 	case p.Provider != nil:
 		out += " · " + payments(len(p.Provider.Payments))
-	case p.Statement.From != "":
-		out += " · " + dmy(string(p.Statement.From)) + "–" + dmy(string(p.Statement.To))
+	case from != "":
+		out += " · " + dmy(string(from)) + "–" + dmy(string(to))
 	}
 	return out
 }
@@ -215,6 +244,8 @@ var fiBank = BankMessages{
 			switch id {
 			case holvi.Format:
 				names = append(names, "Holvin kirjanpitopäiväkirja (Raportit → Kirjanpitopäiväkirja)")
+			case holvi.StatementFormat:
+				names = append(names, "Holvin tiliote")
 			case epassi.Format:
 				names = append(names, "ePassin raportti palveluntarjoajalle")
 			default:
@@ -270,8 +301,12 @@ var fiBank = BankMessages{
 	Recategorised: func(n int) string {
 		return fmt.Sprintf("Pankki on luokitellut %d %s uudelleen; luokat päivitetty.", n, plural(n, "tapahtuman", "tapahtumaa"))
 	},
+	Paired: func(n int) string {
+		return fmt.Sprintf("%d %s jo tallennettu pankin toisesta tiedostosta; tiedot yhdistetty", n, plural(n, "tapahtuma oli", "tapahtumaa oli"))
+	},
 	FileFacts: func(p finance.Plan) string {
-		return fileFacts(p, func(n int) string { return fmt.Sprintf("%d %s", n, plural(n, "maksu", "maksua")) })
+		names := map[string]string{holvi.Format: "Holvin kirjanpitopäiväkirja", holvi.StatementFormat: "Holvin tiliote", epassi.Format: epassi.Name}
+		return fileFacts(p, names, func(n int) string { return fmt.Sprintf("%d %s", n, plural(n, "maksu", "maksua")) })
 	},
 
 	BankPaymentWord:     "Pankkimaksu",
@@ -290,13 +325,18 @@ var enBank = BankMessages{
 			switch id {
 			case holvi.Format:
 				names = append(names, "Holvi's accounting journal (Reports → Accounting journal)")
+			case holvi.StatementFormat:
+				names = append(names, "Holvi's account statement")
 			case epassi.Format:
 				names = append(names, "Epassi's export for service providers")
 			default:
 				names = append(names, id)
 			}
 		}
-		return "Kilta reads " + strings.Join(names, " and ") + "."
+		if n := len(names); n > 1 {
+			return "Kilta reads " + strings.Join(names[:n-1], ", ") + " and " + names[n-1] + "."
+		}
+		return "Kilta reads " + strings.Join(names, "") + "."
 	},
 	TooMuch:   func(max int) string { return fmt.Sprintf("Choose 1 to %d files.", max) },
 	Attention: "Needs attention",
@@ -346,8 +386,12 @@ var enBank = BankMessages{
 	Recategorised: func(n int) string {
 		return fmt.Sprintf("The bank has recategorised %d %s; the categories are updated.", n, plural(n, "transaction", "transactions"))
 	},
+	Paired: func(n int) string {
+		return fmt.Sprintf("%d %s already stored from the bank's other file; the two are combined", n, plural(n, "transaction was", "transactions were"))
+	},
 	FileFacts: func(p finance.Plan) string {
-		return fileFacts(p, func(n int) string { return fmt.Sprintf("%d %s", n, plural(n, "payment", "payments")) })
+		names := map[string]string{holvi.Format: "Holvi journal", holvi.StatementFormat: "Holvi statement", epassi.Format: epassi.Name}
+		return fileFacts(p, names, func(n int) string { return fmt.Sprintf("%d %s", n, plural(n, "payment", "payments")) })
 	},
 
 	BankPaymentWord:     "Bank payment",

@@ -14,14 +14,19 @@ import (
 
 // Statement is one file's worth of a bank account's transactions.
 type Statement struct {
-	// Source names where the transactions came from ("holvi"). Together
-	// with a transaction's SourceID it identifies the transaction for good:
-	// the same file, or an overlapping one, imported again adds nothing.
+	// Source names the account the transactions are on ("holvi"). Formats
+	// of one bank share it: their files are about the same transactions, and
+	// a transaction one of them brought in is recognised when another lists
+	// it (internal/finance pairs them).
 	Source string
 	// The account holder's Business ID, when the file says. A lab's first
 	// statement that has one pins it, and a statement for another is
-	// refused.
+	// refused. The same for the account's IBAN.
 	BusinessID string
+	IBAN       string
+	// Categories is whether the file carries the bank's bookkeeping
+	// categories. Without, the categories stored are left as they are.
+	Categories bool
 	// The days the file covers, both included; "" when it does not say.
 	// With them, transactions stored for those days that the file no longer
 	// lists can be pointed out.
@@ -35,12 +40,16 @@ type Statement struct {
 type Transaction struct {
 	// Row is where it is in the file, from 1, for people to find it.
 	Row int
-	// SourceID is the format's own id for it: the bank's id if it has one,
-	// otherwise one the format derives from the row so that it is the same
-	// every time the row is read.
-	SourceID  string
-	BookedOn  date.Date
-	ValueDate *date.Date
+	// BankID is the bank's own id for it, when the file gives one;
+	// ComputedID, when it does not, is one the format derives from the row
+	// so that it is the same every time the row is read. A transaction has
+	// one or the other, and with Source it identifies the transaction for
+	// good: the same file, or an overlapping one, imported again adds
+	// nothing.
+	BankID     string
+	ComputedID string
+	BookedOn   date.Date
+	ValueDate  *date.Date
 	// Positive is money in.
 	Amount money.Cents
 	// The bank's own type for it ("iban_payment", "invoice", …); optional.

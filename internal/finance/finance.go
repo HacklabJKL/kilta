@@ -34,8 +34,10 @@ const RegistrySource = "registry"
 
 // Setting is how the lab's bank data is imported.
 type Setting struct {
-	// The Business ID whose account this is; "" until a statement names it.
+	// The Business ID and the IBAN whose account this is; "" until a
+	// statement names them.
 	BusinessID string
+	IBAN       string
 	// Bank payments on or after this day credit members; nil until an
 	// import after an opening balance sets it.
 	CreditFrom *date.Date
@@ -51,7 +53,7 @@ func LoadSetting(ctx context.Context, q *labdb.Queries) (Setting, error) {
 	if err != nil {
 		return Setting{}, err
 	}
-	return Setting{BusinessID: s.BusinessID.String, CreditFrom: s.CreditFromDate, SetBy: s.CreditFromSetBy.String}, nil
+	return Setting{BusinessID: s.BusinessID.String, IBAN: s.Iban.String, CreditFrom: s.CreditFromDate, SetBy: s.CreditFromSetBy.String}, nil
 }
 
 // IssueCode says what stops a statement, or is worth a look. The words for
@@ -63,6 +65,9 @@ const (
 	// The statement is for another Business ID than the lab's. Text: the
 	// lab's.
 	OtherBusiness IssueCode = "other-business"
+	// The statement is for another account than the lab's. Text: the lab's
+	// IBAN.
+	OtherAccount IssueCode = "other-account"
 	// The day given is not after the latest opening balance. Date: that
 	// balance's day.
 	CreditFromTooEarly IssueCode = "credit-from-too-early"

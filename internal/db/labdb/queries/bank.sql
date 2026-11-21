@@ -10,6 +10,12 @@ INSERT INTO bank_setting (id, business_id) VALUES (1, @business_id)
 ON CONFLICT (id) DO UPDATE SET business_id = excluded.business_id
 WHERE bank_setting.business_id IS NULL;
 
+-- name: BankPinIBAN :exec
+-- Only the first statement that names one pins it.
+INSERT INTO bank_setting (id, iban) VALUES (1, @iban)
+ON CONFLICT (id) DO UPDATE SET iban = excluded.iban
+WHERE bank_setting.iban IS NULL;
+
 -- name: BankSetCreditFrom :exec
 -- Set once; a second call changes nothing.
 INSERT INTO bank_setting (id, credit_from_date, credit_from_set_by, credit_from_set_at)
@@ -45,14 +51,36 @@ SELECT id, name FROM bank_category
 WHERE id IN (SELECT category_id FROM bank_transaction)
 ORDER BY name;
 
--- name: BankTransactionBySource :one
-SELECT id, category_id FROM bank_transaction WHERE source = ? AND source_id = ?;
+-- name: BankTransactionByBankID :one
+SELECT * FROM bank_transaction WHERE source = ? AND bank_id = ?;
 
--- name: BankAddTransaction :exec
+-- name: BankTransactionByComputedID :one
+SELECT * FROM bank_transaction WHERE source = ? AND computed_id = ?;
+
+-- name: BankUnpaired :many
+-- The transactions on a day for an amount that no file of the kind of the
+-- one being imported has listed yet (with has_bank_id, a file with ids;
+-- without, one without): what a row of it may be the same transaction as.
+SELECT * FROM bank_transaction
+WHERE source = @source AND booked_on = @booked_on AND amount_cents = @amount_cents
+  AND CASE WHEN CAST(@has_bank_id AS INTEGER) = 1 THEN bank_id IS NULL ELSE computed_id IS NULL END
+ORDER BY id;
+
+-- name: BankAddTransaction :one
 INSERT INTO bank_transaction
-  (source, source_id, booked_on, value_date, amount_cents, kind, counterparty,
+  (source, bank_id, computed_id, booked_on, value_date, amount_cents, kind, counterparty,
    description, reference, message, category_id, imported_by)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id;
+
+-- name: BankUpdateTransaction :exec
+-- A stored transaction as another of the bank's files describes it too.
+UPDATE bank_transaction SET bank_id = ?, computed_id = ?, value_date = ?, kind = ?,
+  counterparty = ?, description = ?, reference = ?, message = ?
+WHERE id = ?;
+
+-- name: BankSetEntry :exec
+UPDATE bank_transaction SET entry_id = ? WHERE id = ?;
 
 -- name: BankSetCategory :exec
 UPDATE bank_transaction SET category_id = ? WHERE id = ?;
@@ -60,7 +88,7 @@ UPDATE bank_transaction SET category_id = ? WHERE id = ?;
 -- name: BankStoredBetween :many
 -- What is stored from one source for a period, to tell what a statement of
 -- it no longer lists.
-SELECT source_id, booked_on, amount_cents, counterparty FROM bank_transaction
+SELECT id, booked_on, amount_cents, counterparty FROM bank_transaction
 WHERE source = @source AND booked_on >= @from_date AND booked_on <= @to_date
 ORDER BY booked_on, id;
 
@@ -134,7 +162,7 @@ SELECT t.id, t.booked_on, t.amount_cents, t.counterparty, t.description, t.refer
             AND NOT EXISTS (SELECT 1 FROM journal_entry x
                             WHERE x.source = 'kilta-suspense' AND x.source_id = CAST(e.id AS TEXT)) AS INTEGER) AS in_suspense
 FROM bank_transaction t
-LEFT JOIN journal_entry e ON e.source = t.source AND e.source_id = t.source_id
+LEFT JOIN journal_entry e ON e.id = t.entry_id
 WHERE t.booked_on BETWEEN @from_date AND @to_date
   AND (CAST(@category_id AS INTEGER) = 0 OR t.category_id = @category_id)
   AND (CAST(@uncategorised AS INTEGER) = 0 OR t.category_id IS NULL)

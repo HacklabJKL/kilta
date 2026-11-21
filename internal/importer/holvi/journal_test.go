@@ -57,7 +57,7 @@ func TestIdenticalRowsStayTwoAndKeepTheirIDs(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return []string{j.Transactions[0].SourceID, j.Transactions[1].SourceID}
+		return []string{j.Transactions[0].ComputedID, j.Transactions[1].ComputedID}
 	}
 	a, b := read(), read()
 	if a[0] == a[1] || a != nil && (a[0] != b[0] || a[1] != b[1]) {
@@ -67,7 +67,7 @@ func TestIdenticalRowsStayTwoAndKeepTheirIDs(t *testing.T) {
 	other := twice[0]
 	other.Category = "Jäsenmaksutulot"
 	j, _ := holvi.Parse(holvitest.Journal([]holvitest.Row{other}, holvitest.Options{}))
-	if j.Transactions[0].SourceID != a[0] {
+	if j.Transactions[0].ComputedID != a[0] {
 		t.Error("recategorising changed the id")
 	}
 }

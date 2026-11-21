@@ -12,7 +12,9 @@
 // The journal has no transaction id, so a transaction is recognised by what
 // it says: its dates, type, counterparty, texts and amount. Identical rows on
 // one day are told apart by their order, which is stable because a journal
-// always covers whole days.
+// always covers whole days. Holvi's account statement (statement.go) has the
+// ids but no categories; the two are about the same transactions, and
+// internal/finance pairs them.
 package holvi
 
 import (
@@ -36,8 +38,8 @@ const Format = "holvi-journal"
 // is about 60 kB.
 const MaxBytes = 8 << 20
 
-// Source marks what came from a Holvi journal: the stored transactions and
-// the payments posted for them, each with the transaction's source id.
+// Source marks what came from a Holvi account, through either of its
+// exports: the stored transactions and the payments posted for them.
 const Source = "holvi"
 
 // What can be wrong with a journal (bank.Problem codes).
@@ -89,7 +91,7 @@ func Parse(data []byte) (bank.Statement, error) {
 	if h < 0 {
 		return bank.Statement{}, fmt.Errorf("not a Holvi accounting journal")
 	}
-	j := bank.Statement{Source: Source}
+	j := bank.Statement{Source: Source, Categories: true}
 	problem := func(p bank.Problem) { j.Problems = append(j.Problems, p) }
 
 	j.BusinessID = labelled(rows[:h], "business id")
@@ -167,7 +169,7 @@ func Parse(data []byte) (bank.Statement, error) {
 		}, "\x01")
 		seen[identity]++
 		sum := sha256.Sum256(fmt.Appendf(nil, "%s\x01%d", identity, seen[identity]))
-		tx.SourceID = hex.EncodeToString(sum[:16])
+		tx.ComputedID = hex.EncodeToString(sum[:16])
 		j.Transactions = append(j.Transactions, tx)
 	}
 	return j, nil

@@ -2,6 +2,7 @@ package views
 
 import (
 	"context"
+	"slices"
 	"strconv"
 
 	"github.com/HacklabJKL/kilta/internal/date"
@@ -193,7 +194,7 @@ templ FinancePage(f FinanceReport) {
 									<td>{ i18n.Date(ctx, b.AsOf) }</td>
 									<td class="num">{ i18n.Money(ctx, b.Amount) }</td>
 									<td>
-										switch {
+										switch  {
 											case b.Expected == nil:
 												<span class="muted">—</span>
 											case b.Difference() == 0:
@@ -276,10 +277,12 @@ func transactionsURL(year int, category int64) templ.SafeURL {
 	return templ.URL(u)
 }
 
+// joinDot joins the texts that say something, each once: a bank's message
+// often repeats its description.
 func joinDot(parts ...string) string {
 	out := ""
-	for _, p := range parts {
-		if p == "" {
+	for i, p := range parts {
+		if p == "" || slices.Contains(parts[:i], p) {
 			continue
 		}
 		if out != "" {
@@ -356,7 +359,7 @@ templ FinanceTransactionsPage(f FinanceTransactions) {
 										}
 									</td>
 									<td>
-										switch {
+										switch  {
 											case t.MemberID != 0:
 												<a href={ templ.URL("/members/" + strconv.FormatInt(t.MemberID, 10)) }>#{ strconv.FormatInt(t.MemberID, 10) }</a>
 												if t.EntryID == 0 {

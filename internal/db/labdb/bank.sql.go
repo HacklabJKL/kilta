@@ -13,16 +13,18 @@ import (
 	"github.com/HacklabJKL/kilta/internal/money"
 )
 
-const bankAddTransaction = `-- name: BankAddTransaction :exec
+const bankAddTransaction = `-- name: BankAddTransaction :one
 INSERT INTO bank_transaction
-  (source, source_id, booked_on, value_date, amount_cents, kind, counterparty,
+  (source, bank_id, computed_id, booked_on, value_date, amount_cents, kind, counterparty,
    description, reference, message, category_id, imported_by)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id
 `
 
 type BankAddTransactionParams struct {
 	Source       string
-	SourceID     string
+	BankID       sql.NullString
+	ComputedID   sql.NullString
 	BookedOn     date.Date
 	ValueDate    *date.Date
 	AmountCents  money.Cents
@@ -35,10 +37,11 @@ type BankAddTransactionParams struct {
 	ImportedBy   sql.NullString
 }
 
-func (q *Queries) BankAddTransaction(ctx context.Context, arg BankAddTransactionParams) error {
-	_, err := q.db.ExecContext(ctx, bankAddTransaction,
+func (q *Queries) BankAddTransaction(ctx context.Context, arg BankAddTransactionParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, bankAddTransaction,
 		arg.Source,
-		arg.SourceID,
+		arg.BankID,
+		arg.ComputedID,
 		arg.BookedOn,
 		arg.ValueDate,
 		arg.AmountCents,
@@ -50,7 +53,9 @@ func (q *Queries) BankAddTransaction(ctx context.Context, arg BankAddTransaction
 		arg.CategoryID,
 		arg.ImportedBy,
 	)
-	return err
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const bankBalanceAfter = `-- name: BankBalanceAfter :one
@@ -325,6 +330,18 @@ func (q *Queries) BankPinBusinessID(ctx context.Context, businessID sql.NullStri
 	return err
 }
 
+const bankPinIBAN = `-- name: BankPinIBAN :exec
+INSERT INTO bank_setting (id, iban) VALUES (1, ?1)
+ON CONFLICT (id) DO UPDATE SET iban = excluded.iban
+WHERE bank_setting.iban IS NULL
+`
+
+// Only the first statement that names one pins it.
+func (q *Queries) BankPinIBAN(ctx context.Context, iban sql.NullString) error {
+	_, err := q.db.ExecContext(ctx, bankPinIBAN, iban)
+	return err
+}
+
 const bankRecordBalance = `-- name: BankRecordBalance :exec
 INSERT INTO bank_balance (as_of, amount_cents, recorded_by) VALUES (?, ?, ?)
 ON CONFLICT (as_of) DO UPDATE SET amount_cents = excluded.amount_cents,
@@ -375,9 +392,23 @@ func (q *Queries) BankSetCreditFrom(ctx context.Context, arg BankSetCreditFromPa
 	return err
 }
 
+const bankSetEntry = `-- name: BankSetEntry :exec
+UPDATE bank_transaction SET entry_id = ? WHERE id = ?
+`
+
+type BankSetEntryParams struct {
+	EntryID sql.NullInt64
+	ID      int64
+}
+
+func (q *Queries) BankSetEntry(ctx context.Context, arg BankSetEntryParams) error {
+	_, err := q.db.ExecContext(ctx, bankSetEntry, arg.EntryID, arg.ID)
+	return err
+}
+
 const bankSetting = `-- name: BankSetting :one
 
-SELECT id, business_id, credit_from_date, credit_from_set_by, credit_from_set_at FROM bank_setting WHERE id = 1
+SELECT id, business_id, credit_from_date, credit_from_set_by, credit_from_set_at, iban FROM bank_setting WHERE id = 1
 `
 
 // Queries for the bank account as a whole (internal/finance). Their names
@@ -391,6 +422,7 @@ func (q *Queries) BankSetting(ctx context.Context) (BankSetting, error) {
 		&i.CreditFromDate,
 		&i.CreditFromSetBy,
 		&i.CreditFromSetAt,
+		&i.Iban,
 	)
 	return i, err
 }
@@ -418,7 +450,7 @@ func (q *Queries) BankSpan(ctx context.Context, arg BankSpanParams) (BankSpanRow
 }
 
 const bankStoredBetween = `-- name: BankStoredBetween :many
-SELECT source_id, booked_on, amount_cents, counterparty FROM bank_transaction
+SELECT id, booked_on, amount_cents, counterparty FROM bank_transaction
 WHERE source = ?1 AND booked_on >= ?2 AND booked_on <= ?3
 ORDER BY booked_on, id
 `
@@ -430,7 +462,7 @@ type BankStoredBetweenParams struct {
 }
 
 type BankStoredBetweenRow struct {
-	SourceID     string
+	ID           int64
 	BookedOn     date.Date
 	AmountCents  money.Cents
 	Counterparty sql.NullString
@@ -448,7 +480,7 @@ func (q *Queries) BankStoredBetween(ctx context.Context, arg BankStoredBetweenPa
 	for rows.Next() {
 		var i BankStoredBetweenRow
 		if err := rows.Scan(
-			&i.SourceID,
+			&i.ID,
 			&i.BookedOn,
 			&i.AmountCents,
 			&i.Counterparty,
@@ -466,24 +498,69 @@ func (q *Queries) BankStoredBetween(ctx context.Context, arg BankStoredBetweenPa
 	return items, nil
 }
 
-const bankTransactionBySource = `-- name: BankTransactionBySource :one
-SELECT id, category_id FROM bank_transaction WHERE source = ? AND source_id = ?
+const bankTransactionByBankID = `-- name: BankTransactionByBankID :one
+SELECT id, source, bank_id, computed_id, booked_on, value_date, amount_cents, kind, counterparty, description, reference, message, category_id, entry_id, imported_by, imported_at FROM bank_transaction WHERE source = ? AND bank_id = ?
 `
 
-type BankTransactionBySourceParams struct {
-	Source   string
-	SourceID string
+type BankTransactionByBankIDParams struct {
+	Source string
+	BankID sql.NullString
 }
 
-type BankTransactionBySourceRow struct {
-	ID         int64
-	CategoryID sql.NullInt64
+func (q *Queries) BankTransactionByBankID(ctx context.Context, arg BankTransactionByBankIDParams) (BankTransaction, error) {
+	row := q.db.QueryRowContext(ctx, bankTransactionByBankID, arg.Source, arg.BankID)
+	var i BankTransaction
+	err := row.Scan(
+		&i.ID,
+		&i.Source,
+		&i.BankID,
+		&i.ComputedID,
+		&i.BookedOn,
+		&i.ValueDate,
+		&i.AmountCents,
+		&i.Kind,
+		&i.Counterparty,
+		&i.Description,
+		&i.Reference,
+		&i.Message,
+		&i.CategoryID,
+		&i.EntryID,
+		&i.ImportedBy,
+		&i.ImportedAt,
+	)
+	return i, err
 }
 
-func (q *Queries) BankTransactionBySource(ctx context.Context, arg BankTransactionBySourceParams) (BankTransactionBySourceRow, error) {
-	row := q.db.QueryRowContext(ctx, bankTransactionBySource, arg.Source, arg.SourceID)
-	var i BankTransactionBySourceRow
-	err := row.Scan(&i.ID, &i.CategoryID)
+const bankTransactionByComputedID = `-- name: BankTransactionByComputedID :one
+SELECT id, source, bank_id, computed_id, booked_on, value_date, amount_cents, kind, counterparty, description, reference, message, category_id, entry_id, imported_by, imported_at FROM bank_transaction WHERE source = ? AND computed_id = ?
+`
+
+type BankTransactionByComputedIDParams struct {
+	Source     string
+	ComputedID sql.NullString
+}
+
+func (q *Queries) BankTransactionByComputedID(ctx context.Context, arg BankTransactionByComputedIDParams) (BankTransaction, error) {
+	row := q.db.QueryRowContext(ctx, bankTransactionByComputedID, arg.Source, arg.ComputedID)
+	var i BankTransaction
+	err := row.Scan(
+		&i.ID,
+		&i.Source,
+		&i.BankID,
+		&i.ComputedID,
+		&i.BookedOn,
+		&i.ValueDate,
+		&i.AmountCents,
+		&i.Kind,
+		&i.Counterparty,
+		&i.Description,
+		&i.Reference,
+		&i.Message,
+		&i.CategoryID,
+		&i.EntryID,
+		&i.ImportedBy,
+		&i.ImportedAt,
+	)
 	return i, err
 }
 
@@ -507,7 +584,7 @@ SELECT t.id, t.booked_on, t.amount_cents, t.counterparty, t.description, t.refer
             AND NOT EXISTS (SELECT 1 FROM journal_entry x
                             WHERE x.source = 'kilta-suspense' AND x.source_id = CAST(e.id AS TEXT)) AS INTEGER) AS in_suspense
 FROM bank_transaction t
-LEFT JOIN journal_entry e ON e.source = t.source AND e.source_id = t.source_id
+LEFT JOIN journal_entry e ON e.id = t.entry_id
 WHERE t.booked_on BETWEEN ?1 AND ?2
   AND (CAST(?3 AS INTEGER) = 0 OR t.category_id = ?3)
   AND (CAST(?4 AS INTEGER) = 0 OR t.category_id IS NULL)
@@ -577,6 +654,102 @@ func (q *Queries) BankTransactions(ctx context.Context, arg BankTransactionsPara
 		return nil, err
 	}
 	return items, nil
+}
+
+const bankUnpaired = `-- name: BankUnpaired :many
+SELECT id, source, bank_id, computed_id, booked_on, value_date, amount_cents, kind, counterparty, description, reference, message, category_id, entry_id, imported_by, imported_at FROM bank_transaction
+WHERE source = ?1 AND booked_on = ?2 AND amount_cents = ?3
+  AND CASE WHEN CAST(?4 AS INTEGER) = 1 THEN bank_id IS NULL ELSE computed_id IS NULL END
+ORDER BY id
+`
+
+type BankUnpairedParams struct {
+	Source      string
+	BookedOn    date.Date
+	AmountCents money.Cents
+	HasBankID   int64
+}
+
+// The transactions on a day for an amount that no file of the kind of the
+// one being imported has listed yet (with has_bank_id, a file with ids;
+// without, one without): what a row of it may be the same transaction as.
+func (q *Queries) BankUnpaired(ctx context.Context, arg BankUnpairedParams) ([]BankTransaction, error) {
+	rows, err := q.db.QueryContext(ctx, bankUnpaired,
+		arg.Source,
+		arg.BookedOn,
+		arg.AmountCents,
+		arg.HasBankID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BankTransaction
+	for rows.Next() {
+		var i BankTransaction
+		if err := rows.Scan(
+			&i.ID,
+			&i.Source,
+			&i.BankID,
+			&i.ComputedID,
+			&i.BookedOn,
+			&i.ValueDate,
+			&i.AmountCents,
+			&i.Kind,
+			&i.Counterparty,
+			&i.Description,
+			&i.Reference,
+			&i.Message,
+			&i.CategoryID,
+			&i.EntryID,
+			&i.ImportedBy,
+			&i.ImportedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const bankUpdateTransaction = `-- name: BankUpdateTransaction :exec
+UPDATE bank_transaction SET bank_id = ?, computed_id = ?, value_date = ?, kind = ?,
+  counterparty = ?, description = ?, reference = ?, message = ?
+WHERE id = ?
+`
+
+type BankUpdateTransactionParams struct {
+	BankID       sql.NullString
+	ComputedID   sql.NullString
+	ValueDate    *date.Date
+	Kind         sql.NullString
+	Counterparty sql.NullString
+	Description  sql.NullString
+	Reference    sql.NullString
+	Message      sql.NullString
+	ID           int64
+}
+
+// A stored transaction as another of the bank's files describes it too.
+func (q *Queries) BankUpdateTransaction(ctx context.Context, arg BankUpdateTransactionParams) error {
+	_, err := q.db.ExecContext(ctx, bankUpdateTransaction,
+		arg.BankID,
+		arg.ComputedID,
+		arg.ValueDate,
+		arg.Kind,
+		arg.Counterparty,
+		arg.Description,
+		arg.Reference,
+		arg.Message,
+		arg.ID,
+	)
+	return err
 }
 
 const bankYears = `-- name: BankYears :many
