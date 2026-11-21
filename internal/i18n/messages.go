@@ -14,6 +14,7 @@ var fi = Messages{
 	SignIn:  "Kirjaudu sisään",
 	SignOut: "Kirjaudu ulos",
 	APIDocs: "API",
+	Account: "Tili",
 
 	NotLinkedTitle: "Tunnustasi ei ole vielä yhdistetty jäseneen",
 	NotLinkedBody:  "Kirjautuminen onnistui, mutta tunnusta ei ole vielä yhdistetty jäsentietoihisi. Pyydä hallitusta yhdistämään se. He tarvitsevat tämän tunnisteen:",
@@ -322,6 +323,7 @@ var en = Messages{
 	SignIn:  "Sign in",
 	SignOut: "Sign out",
 	APIDocs: "API",
+	Account: "Account",
 
 	NotLinkedTitle: "Your account is not linked to a member yet",
 	NotLinkedBody:  "You are signed in, but your account is not linked to your membership yet. Ask the board to link it. They will need this ID:",

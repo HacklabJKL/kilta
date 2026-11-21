@@ -45,6 +45,7 @@ type Messages struct {
 	SignIn  string
 	SignOut string
 	APIDocs string
+	Account string // names the account menu when the sign-in gave no name
 
 	// Signing in
 	NotLinkedTitle string

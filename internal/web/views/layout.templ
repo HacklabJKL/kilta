@@ -1,7 +1,11 @@
 package views
 
 import (
+	"context"
 	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/HacklabJKL/kilta/internal/auth"
 	"github.com/HacklabJKL/kilta/internal/i18n"
@@ -29,60 +33,277 @@ templ Layout(title string) {
 	</html>
 }
 
+// The header is the lab's name, the pages the viewer may use with the current
+// one marked, and an account menu holding the language and signing out. The
+// menu is a popover: it opens, closes on Escape or a click outside, and sits
+// under its button without any JavaScript.
 templ header() {
 	<header class="site">
 		<style>
 			@scope (.site) {
 				:scope {
-					border-bottom: 2px solid var(--ink); padding: 2rem 0 1rem; margin-bottom: 1.75rem;
-					display: flex; flex-wrap: wrap; gap: 0.75rem 1.5rem; align-items: baseline;
+					border-bottom: 2px solid var(--ink); padding: 1.6rem 0 1rem; margin-bottom: 1.75rem;
+					display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: "title nav account";
+					align-items: center; gap: 0.75rem 1.25rem;
 				}
-				nav { margin-left: auto; font-size: 0.9rem; display: flex; flex-wrap: wrap; gap: 1rem; align-items: baseline; }
-				form { margin: 0; display: inline-flex; gap: 0.6rem; }
-				button {
-					font: inherit; color: var(--accent); background: none; border: 0; padding: 0;
-					cursor: pointer; text-decoration: underline;
+				h1 { grid-area: title; }
+				:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+				nav { grid-area: nav; justify-self: end; }
+				nav ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: end; gap: 0.25rem; }
+				nav a {
+					display: block; padding: 0.3rem 0.8rem; border-radius: 999px; white-space: nowrap;
+					color: var(--soft); text-decoration: none; font-size: 0.93rem; font-weight: 500;
 				}
-				button[aria-current] { color: var(--ink); text-decoration: none; font-weight: 600; cursor: default; }
-				.who { color: var(--soft); }
+				nav a:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 7%, transparent); }
+				nav a[aria-current] {
+					color: var(--ink); font-weight: 600;
+					background: color-mix(in srgb, var(--accent) 17%, transparent);
+				}
+
+				.account { grid-area: account; display: flex; align-items: center; gap: 0.75rem; }
+				.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+				/* The account button: initials, name, chevron. */
+				.account > button {
+					font: inherit; font-size: 0.9rem; color: var(--ink); cursor: pointer; anchor-name: --account;
+					display: inline-flex; align-items: center; gap: 0.5rem; max-width: 15rem;
+					padding: 0.2rem 0.65rem 0.2rem 0.2rem; border-radius: 999px;
+					border: 1px solid var(--rule); background: var(--card);
+				}
+				.account > button:hover, .account > button:has(+ :popover-open) { border-color: var(--soft); }
+				.avatar {
+					flex: none; width: 1.85rem; height: 1.85rem; border-radius: 50%;
+					display: grid; place-items: center; background: var(--accent); color: var(--card);
+					font-size: 0.7rem; font-weight: 700; letter-spacing: 0.03em;
+				}
+				.name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+				.chevron { flex: none; color: var(--soft); transition: rotate 0.15s; }
+				.account > button:has(+ :popover-open) .chevron { rotate: 180deg; }
+
+				/* The menu, anchored under the right edge of its button. */
+				.menu {
+					position-anchor: --account; position-area: bottom span-left;
+					inset: auto; margin: 0.45rem 0 0;
+					width: max-content; min-width: 15.5rem; max-width: min(20rem, calc(100vw - 2rem));
+					padding: 0.35rem; border: 1px solid var(--rule); border-radius: 8px;
+					background: var(--card); color: var(--ink); font-size: 0.92rem;
+					box-shadow: 0 12px 32px -12px rgb(0 0 0 / 0.35);
+				}
+				.menu > p { margin: 0; padding: 0.55rem 0.7rem 0.6rem; font-weight: 600; overflow-wrap: anywhere; }
+				.menu hr { border: 0; border-top: 1px solid var(--rule); margin: 0.3rem 0; }
+				.menu form { margin: 0; }
+				.language {
+					display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+					padding: 0.4rem 0.4rem 0.4rem 0.7rem;
+				}
+				.language > span:first-child { color: var(--soft); font-size: 0.85rem; }
+				.sign-out {
+					font: inherit; color: var(--ink); background: none; border: 0; cursor: pointer;
+					width: 100%; display: flex; align-items: center; gap: 0.55rem; text-align: left;
+					padding: 0.55rem 0.7rem; border-radius: 5px;
+				}
+				.sign-out:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+				.sign-out svg { color: var(--soft); }
+
+				/* The language switch is a segmented control, so it reads as a
+				   setting rather than as more navigation. */
+				.switch {
+					display: inline-flex; padding: 2px; gap: 2px; border-radius: 999px;
+					background: var(--bg); border: 1px solid var(--rule);
+				}
+				.switch button {
+					font: inherit; font-size: 0.8rem; font-weight: 600; letter-spacing: 0.02em;
+					color: var(--soft); background: none; border: 0; cursor: pointer;
+					padding: 0.2rem 0.7rem; border-radius: 999px;
+				}
+				.switch button:hover { color: var(--ink); }
+				.switch button[aria-current] {
+					cursor: default; color: var(--ink); background: var(--card);
+					box-shadow: 0 0 0 1px var(--rule), 0 1px 2px rgb(0 0 0 / 0.12);
+				}
+
+				.sign-in {
+					display: inline-block; padding: 0.35rem 0.95rem; border-radius: 5px; white-space: nowrap;
+					background: var(--accent); color: var(--card); text-decoration: none; font-size: 0.92rem; font-weight: 600;
+				}
+				.sign-in:hover { background: color-mix(in srgb, var(--accent) 85%, var(--ink)); }
+
+				/* Phones: the name hides behind the initials, the pages get a row
+				   of their own, and everything grows to a comfortable tap size. */
+				@media (max-width: 48rem) {
+					:scope { grid-template-columns: 1fr auto; grid-template-areas: "title account" "nav nav"; padding-top: 1.1rem; row-gap: 0.6rem; }
+					h1 { font-size: 1.3rem; }
+					nav { justify-self: stretch; margin: 0 -0.5rem; }
+					nav ul { justify-content: start; }
+					nav a { padding: 0.55rem 0.9rem; }
+					.account > button { padding: 0.15rem; gap: 0; }
+					.avatar { width: 2.35rem; height: 2.35rem; font-size: 0.8rem; }
+					.name, .chevron { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+					.sign-out { padding: 0.75rem 0.7rem; }
+					.switch button { padding: 0.5rem 0.8rem; }
+					.sign-in { padding: 0.55rem 0.9rem; }
+					/* Signed out, the switch and the button need a row of their own. */
+					:scope:has(.sign-in) { grid-template-columns: 1fr; grid-template-areas: "title" "account"; }
+					:scope:has(.sign-in) .account { justify-content: space-between; }
+				}
+
+				/* Without anchor positioning the menu cannot follow its button,
+				   so it becomes a small dialog: centred over a dimmed page, or a
+				   sheet along the bottom edge on a phone. */
+				@supports not (position-area: bottom) {
+					.menu { inset: 0; margin: auto; height: max-content; }
+					.menu::backdrop { background: rgb(0 0 0 / 0.35); }
+					@media (max-width: 48rem) {
+						.menu {
+							inset: auto 0 0; margin: 0; width: auto; max-width: none;
+							border-radius: 12px 12px 0 0; padding: 0.5rem 0.5rem calc(0.75rem + env(safe-area-inset-bottom));
+						}
+					}
+				}
 			}
 		</style>
 		<h1>{ lab.FromContext(ctx).Name }</h1>
-		<nav>
-			if v := auth.FromContext(ctx); v != nil && v.Board {
-				<a href="/">{ i18n.T(ctx).Members }</a>
-				<a href="/finance">{ i18n.F(ctx).Finance }</a>
-				<a href="/import">{ i18n.B(ctx).Import }</a>
-				<a href="/api/docs">{ i18n.T(ctx).APIDocs }</a>
-			}
-			if v := auth.FromContext(ctx); v != nil && (v.Board || v.DirectoryAdmin) {
-				<a href="/access">{ i18n.T(ctx).Access }</a>
-			}
-			if v := auth.FromContext(ctx); v.Linked() && !v.Board {
-				<a href={ templ.URL("/members/" + strconv.FormatInt(v.MemberID, 10)) }>{ i18n.T(ctx).MyPage }</a>
-			}
-			@languageSwitch()
-			if v := auth.FromContext(ctx); v != nil {
-				<span class="who">{ v.Name }</span>
-				// POST, so another site cannot sign people out with an image.
-				<form method="post" action="/auth/logout"><button type="submit">{ i18n.T(ctx).SignOut }</button></form>
-			} else {
-				<a href="/auth/login">{ i18n.T(ctx).SignIn }</a>
-			}
-		</nav>
+		if v := auth.FromContext(ctx); v != nil {
+			@navigation(v)
+			@accountMenu(v)
+		} else {
+			<div class="account">
+				<form method="post" action="/lang">
+					<span class="switch" role="group" aria-label={ i18n.T(ctx).LanguageLabel }>
+						@languageButtons(true)
+					</span>
+				</form>
+				<a class="sign-in" href="/auth/login">{ i18n.T(ctx).SignIn }</a>
+			</div>
+		}
 	</header>
 }
 
-// languageSwitch posts the choice so the server can remember it in a cookie;
-// it works without JavaScript.
-templ languageSwitch() {
-	<form method="post" action="/lang">
-		for _, l := range i18n.Languages {
-			if l == i18n.FromContext(ctx) {
-				<button type="button" aria-current="true" lang={ string(l) }>{ i18n.For(l).LanguageName }</button>
-			} else {
-				<button type="submit" name="lang" value={ string(l) } lang={ string(l) }>{ i18n.For(l).LanguageName }</button>
-			}
+templ navigation(v *auth.Viewer) {
+	if v.Board || v.DirectoryAdmin || v.Linked() {
+		<nav>
+			<ul>
+				if v.Board {
+					@navLink("/", i18n.T(ctx).Members)
+					@navLink("/finance", i18n.F(ctx).Finance)
+					@navLink("/import", i18n.B(ctx).Import)
+					@navLink("/api/docs", i18n.T(ctx).APIDocs)
+				}
+				if v.Board || v.DirectoryAdmin {
+					@navLink("/access", i18n.T(ctx).Access)
+				}
+				if v.Linked() && !v.Board {
+					@navLink("/members/"+strconv.FormatInt(v.MemberID, 10), i18n.T(ctx).MyPage)
+				}
+			</ul>
+		</nav>
+	}
+}
+
+templ navLink(href, label string) {
+	<li><a href={ templ.URL(href) } { current(ctx, href)... }>{ label }</a></li>
+}
+
+templ accountMenu(v *auth.Viewer) {
+	<div class="account">
+		<button type="button" popovertarget="account-menu">
+			<span class="avatar" aria-hidden="true">
+				if s := initials(v.Name); s != "" {
+					{ s }
+				} else {
+					<svg viewBox="0 0 16 16" width="16" height="16"><circle cx="8" cy="5.5" r="2.75" fill="none" stroke="currentColor" stroke-width="1.5"></circle><path d="M2.75 14c.6-2.7 2.7-4.25 5.25-4.25S12.65 11.3 13.25 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path></svg>
+				}
+			</span>
+			<span class="name">{ accountName(ctx, v) }</span>
+			<svg class="chevron" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+		</button>
+		<div id="account-menu" class="menu" popover>
+			<p>{ accountName(ctx, v) }</p>
+			<hr/>
+			<form method="post" action="/lang" class="language">
+				<span id="language-label">{ i18n.T(ctx).LanguageLabel }</span>
+				<span class="switch" role="group" aria-labelledby="language-label">
+					@languageButtons(false)
+				</span>
+			</form>
+			<hr/>
+			// POST, so another site cannot sign people out with an image.
+			<form method="post" action="/auth/logout">
+				<button type="submit" class="sign-out">
+					<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M6 2.5H3.5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1H6M10.5 11 13.5 8l-3-3M13.5 8H6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+					{ i18n.T(ctx).SignOut }
+				</button>
+			</form>
+		</div>
+	</div>
+}
+
+// languageButtons go inside a form posting to /lang, so the server can
+// remember the choice in a cookie; it works without JavaScript. Short buttons
+// show the language code and keep the full name for screen readers.
+templ languageButtons(short bool) {
+	for _, l := range i18n.Languages {
+		if l == i18n.FromContext(ctx) {
+			<button type="button" aria-current="true" lang={ string(l) }>
+				@languageName(l, short)
+			</button>
+		} else {
+			<button type="submit" name="lang" value={ string(l) } lang={ string(l) }>
+				@languageName(l, short)
+			</button>
 		}
-	</form>
+	}
+}
+
+templ languageName(l i18n.Lang, short bool) {
+	if short {
+		{ strings.ToUpper(string(l)) }<span class="vh">{ " " + i18n.For(l).LanguageName }</span>
+	} else {
+		{ i18n.For(l).LanguageName }
+	}
+}
+
+type pathKey struct{}
+
+// WithPath tells the layout which page it is around, so the navigation can
+// mark the link to it.
+func WithPath(ctx context.Context, path string) context.Context {
+	return context.WithValue(ctx, pathKey{}, path)
+}
+
+// current marks a navigation link: aria-current="page" on the link to this
+// very page, and "true" on the link to the section it is part of: the pages
+// under it (the finance transactions are part of Finance), and a member's page,
+// which is part of the member list.
+func current(ctx context.Context, href string) templ.Attributes {
+	path, _ := ctx.Value(pathKey{}).(string)
+	switch {
+	case path == href:
+		return templ.Attributes{"aria-current": "page"}
+	case href != "/" && strings.HasPrefix(path, href+"/"),
+		href == "/" && strings.HasPrefix(path, "/members/"):
+		return templ.Attributes{"aria-current": "true"}
+	}
+	return nil
+}
+
+// accountName is what the account button says: the viewer's name, or a plain
+// word when the sign-in provider gave none.
+func accountName(ctx context.Context, v *auth.Viewer) string {
+	if v.Name != "" {
+		return v.Name
+	}
+	return i18n.T(ctx).Account
+}
+
+// initials are the first letters of the first two words of a name.
+func initials(name string) string {
+	words := strings.FieldsFunc(name, func(r rune) bool { return !unicode.IsLetter(r) })
+	var b strings.Builder
+	for _, w := range words[:min(2, len(words))] {
+		r, _ := utf8.DecodeRuneInString(w)
+		b.WriteRune(unicode.ToUpper(r))
+	}
+	return b.String()
 }
