@@ -102,6 +102,9 @@ const SuspenseChange = "suspense-resolved"
 // ErrNotInSuspense means the payment is not in suspense, or has been matched.
 var ErrNotInSuspense = errors.New("that payment is not in suspense")
 
+// ErrNotTheirInvoice means the invoice named is not the member's.
+var ErrNotTheirInvoice = errors.New("that invoice is not the member's")
+
 func inSuspense(ctx context.Context, q *labdb.Queries, entryID int64) (labdb.SuspenseEntriesRow, error) {
 	rows, err := q.SuspenseEntries(ctx)
 	if err != nil {
@@ -137,7 +140,7 @@ func Resolve(ctx context.Context, db *sql.DB, entryID, memberID, invoiceID int64
 					found = found || inv.ID == invoiceID
 				}
 				if !found {
-					return false, fmt.Errorf("member %d has no invoice %d", memberID, invoiceID)
+					return false, fmt.Errorf("member %d, invoice %d: %w", memberID, invoiceID, ErrNotTheirInvoice)
 				}
 			}
 			if id, err = labdb.MatchSuspense(ctx, q, entryID, memberID, invoiceID, on, by); err != nil {

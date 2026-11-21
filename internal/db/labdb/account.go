@@ -25,6 +25,8 @@ type MemberAccount struct {
 	// reversal and the entries about it (a discount on a fee, a refund of a
 	// payment) are set against it: positive in the member's favour.
 	Left map[int64]money.Cents
+	// parts is what is left of each entry on each invoice it was on.
+	parts []part
 }
 
 // OwedOn is what is still owed on a charge that is not on an invoice.
@@ -35,6 +37,25 @@ func (a MemberAccount) OwedOn(entry int64) money.Cents {
 		}
 	}
 	return 0
+}
+
+// takeBack is the lines that take amount back from what is left of a
+// payment, each on the invoice that part of it paid, so an invoice it paid
+// is open again: what went to no invoice first. It takes no more than is
+// left.
+func (a MemberAccount) takeBack(entry int64, amount money.Cents, receivables, memberID int64) []ledger.Line {
+	var lines []ledger.Line
+	for _, onInvoice := range []bool{false, true} {
+		for _, p := range a.parts {
+			if p.entry != entry || (p.invoice != 0) != onInvoice || p.amount <= 0 || amount <= 0 {
+				continue
+			}
+			n := min(amount, p.amount)
+			lines = append(lines, ledger.Debit(receivables, n).For(memberID).On(p.invoice))
+			amount -= n
+		}
+	}
+	return lines
 }
 
 // InvoiceStatus is an invoice and what is still open on it after allocation.
@@ -108,6 +129,7 @@ func LoadMemberAccount(ctx context.Context, q *Queries, memberID int64) (MemberA
 			}
 		}
 	}
+	acc.parts = parts
 	acc.Left = map[int64]money.Cents{}
 	for _, p := range parts {
 		acc.Left[p.entry] += p.amount

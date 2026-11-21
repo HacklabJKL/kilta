@@ -278,6 +278,52 @@ func TestAPaymentOnTheWrongMemberMoves(t *testing.T) {
 	}
 }
 
+// A payment that paid an invoice, given back or moved, leaves that invoice
+// open again rather than paid while the member owes beside it.
+func TestTakingBackAPaymentReopensTheInvoiceItPaid(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	a, _ := labdb.AddMember(ctx, conn, jyvaskyla("2026-01-15", 0))
+	b, _ := labdb.AddMember(ctx, conn, jyvaskyla("2026-01-15", 0))
+	inv, err := labdb.CreateInvoice(ctx, conn, labdb.NewInvoice{
+		MemberID: a, IssuedOn: "2026-02-01", DueOn: "2026-02-15",
+		Items: []labdb.InvoiceItem{{Description: "Arduino class", Amount: money.Euros(30)}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 40 in: 30 pays the invoice, 10 is credit.
+	p := pay(t, conn, labdb.Payment{Amount: money.Euros(40), MemberID: a, InvoiceID: inv, Date: "2026-02-03"})
+	if open := invoicesOf(t, conn, a)[0].Open; open != 0 {
+		t.Fatalf("open on the invoice once paid: %d", open)
+	}
+	// Refunding 20 gives back the 10 of credit first, then 10 of the invoice.
+	if err := tx(t, conn, func(q *labdb.Queries) error {
+		_, err := labdb.RefundPayment(ctx, q, a, p.EntryID, money.Euros(20), "2026-02-04", "", "board")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	acc := account(t, conn, a)
+	if open := invoicesOf(t, conn, a)[0].Open; open != money.Euros(10) || acc.Balance != money.Euros(-10) || acc.Allocated.Unused != 0 {
+		t.Errorf("after refunding 20: open on the invoice %d, balance %d, unused %d; want 10, -10, 0", open, acc.Balance, acc.Allocated.Unused)
+	}
+	// Moving the 20 left of it reopens the whole invoice.
+	if err := tx(t, conn, func(q *labdb.Queries) error {
+		_, err := labdb.MovePayment(ctx, q, a, b, p.EntryID, "2026-02-05", "", "board")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	acc = account(t, conn, a)
+	if open := invoicesOf(t, conn, a)[0].Open; open != money.Euros(30) || acc.Balance != money.Euros(-30) || len(acc.Allocated.Open) != 1 {
+		t.Errorf("after the move: open on the invoice %d, balance %d, open %+v; want 30, -30 and only the invoice", open, acc.Balance, acc.Allocated.Open)
+	}
+	if accB := account(t, conn, b); accB.Balance != money.Euros(20) || accB.Paid != money.Euros(20) {
+		t.Errorf("b after the move: balance %d, paid %d", accB.Balance, accB.Paid)
+	}
+}
+
 func TestWhatIsOpenOnAnInvoiceCanBeWrittenOff(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)

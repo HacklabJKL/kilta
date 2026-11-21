@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/HacklabJKL/kilta/internal/db/labdb"
+	"github.com/HacklabJKL/kilta/internal/finance"
 	"github.com/HacklabJKL/kilta/internal/i18n"
 	"github.com/HacklabJKL/kilta/internal/lab"
 	"github.com/HacklabJKL/kilta/internal/ledger"
@@ -46,7 +47,10 @@ func isDefault(description string) bool {
 // newest first, each saying what it is and what was done to it since.
 func statementLines(ctx context.Context, acc labdb.MemberAccount, board bool) []views.LedgerLine {
 	lines := make([]views.LedgerLine, 0, len(acc.Lines))
-	at := map[int64]int{} // entry → its line
+	at := map[int64]int{} // entry → its first line
+	// An entry about another one may be on more than one line (a refund of
+	// a payment that paid an invoice and left credit): one note for it.
+	noted := map[[2]int64]int{} // {entry, the line it is about} → its note
 	var balance money.Cents
 	for _, e := range acc.Lines {
 		amount := e.CreditCents - e.DebitCents
@@ -102,18 +106,26 @@ func statementLines(ctx context.Context, acc labdb.MemberAccount, board bool) []
 				if k := lines[i].Kind; k == views.LinePayment || k == views.LineMovedIn {
 					l.About = i18n.T(ctx).Receipt(strconv.FormatInt(r, 10))
 				}
-				lines[i].Notes = append(lines[i].Notes, views.LineNote{Kind: l.Kind, Amount: max(amount, -amount), Date: l.Date, Name: l.Name})
+				if n, ok := noted[[2]int64{e.EntryID, int64(i)}]; ok {
+					lines[i].Notes[n].Amount += max(amount, -amount)
+				} else {
+					noted[[2]int64{e.EntryID, int64(i)}] = len(lines[i].Notes)
+					lines[i].Notes = append(lines[i].Notes, views.LineNote{Kind: l.Kind, Amount: max(amount, -amount), Date: l.Date, Name: l.Name})
+				}
 			}
 		}
 		if amount < 0 && !e.ReversesID.Valid && !e.RelatesToID.Valid && e.OtherMemberID == 0 {
 			l.Owed = acc.OwedOn(e.EntryID)
 		}
-		if board && !l.Undone && !e.ReversesID.Valid {
+		_, seen := at[e.EntryID]
+		// The board acts on an entry once, from its first line: a payment
+		// that paid an invoice and left credit is on two.
+		if board && !seen && !l.Undone && !e.ReversesID.Valid {
 			l.Charge = acc.Charge(e.EntryID)
 			l.Payment = acc.Payment(e.EntryID) && l.Left > 0
 			l.Undoable = !l.Charge && l.Kind != views.LineFee && l.Kind != views.LineInvoice
 		}
-		if _, seen := at[e.EntryID]; !seen {
+		if !seen {
 			at[e.EntryID] = len(lines)
 		}
 		lines = append(lines, l)
@@ -192,8 +204,10 @@ func moneyProblem(ctx context.Context, err error) error {
 		return problem(t.NotThisWay)
 	case errors.Is(err, labdb.ErrNoSuchMember):
 		return problem(t.PickMember)
-	case errors.Is(err, labdb.ErrAlreadyMatched):
+	case errors.Is(err, labdb.ErrAlreadyMatched), errors.Is(err, finance.ErrNotInSuspense):
 		return problem(t.AlreadyMatched)
+	case errors.Is(err, finance.ErrNotTheirInvoice):
+		return problem(t.NotThisWay)
 	}
 	return err
 }
@@ -323,34 +337,17 @@ func onInvoice(ctx context.Context, f *form, l *lab.Lab, id int64, actor string)
 	return moneyProblem(ctx, err)
 }
 
+// matchPayment credits a payment waiting in suspense to this member, as the
+// finance page's Suspense does, so both record it the same way.
 func matchPayment(ctx context.Context, f *form, l *lab.Lab, id int64, actor string) error {
-	entry, invoice, on := f.int("entry"), f.int("invoice"), l.Today()
+	entry := f.int("entry")
 	if entry == 0 {
 		f.fail(i18n.T(ctx).PickPayment)
 	}
-	detail := map[string]any{"kind": "match", "payment": entry, "date": on}
-	if invoice != 0 {
-		detail["invoiceId"] = invoice
+	if f.err != nil {
+		return f.err
 	}
-	err := change(ctx, f, l, id, labdb.Change{Actor: actor, Action: "entry", Detail: detail, Append: true},
-		func(q *labdb.Queries) (bool, error) {
-			if invoice != 0 {
-				inv, err := q.GetInvoice(ctx, invoice)
-				if err != nil || inv.MemberID != id {
-					return false, problem(i18n.T(ctx).NotThisWay)
-				}
-			}
-			waiting, err := q.SuspenseEntries(ctx)
-			if err != nil {
-				return false, err
-			}
-			if !slices.ContainsFunc(waiting, func(w labdb.SuspenseEntriesRow) bool { return w.ID == entry }) {
-				return false, labdb.ErrAlreadyMatched
-			}
-			matched, err := labdb.MatchSuspense(ctx, q, entry, id, invoice, on, actor)
-			detail["entryId"] = matched
-			return err == nil, err
-		})
+	_, err := finance.Resolve(ctx, l.DB, entry, id, f.int("invoice"), l.Today(), actor)
 	return moneyProblem(ctx, err)
 }
 

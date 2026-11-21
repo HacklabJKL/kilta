@@ -235,9 +235,15 @@ func RefundPayment(ctx context.Context, q *Queries, memberID, payment int64, amo
 	case amount < 0 || amount > left:
 		return 0, ErrMoreThanLeft
 	}
-	id, _, err := PostAdjustment(ctx, q, memberID, Adjustment{
-		Date: on, Amount: amount, Intent: IntentRefund, RelatesTo: payment,
-		Description: or(why, DescribeRefund), CreatedBy: by,
+	accounts, err := LoadAccounts(ctx, q)
+	if err != nil {
+		return 0, err
+	}
+	// Out of the bank, and back off the invoice each part of it paid.
+	lines := append(acc.takeBack(payment, amount, accounts[ledger.Receivables], memberID),
+		ledger.Credit(accounts[ledger.Bank], amount))
+	id, _, err := Post(ctx, q, ledger.Entry{
+		Date: on, Description: or(why, DescribeRefund), RelatesTo: payment, CreatedBy: by, Lines: lines,
 	})
 	return id, err
 }
@@ -274,11 +280,16 @@ func MovePayment(ctx context.Context, q *Queries, from, to, payment int64, on da
 		return 0, err
 	}
 	r := accounts[ledger.Receivables]
-	debit, credit := ledger.Debit(r, left).For(from), ledger.Credit(r, left).For(to)
-	debit.Description, credit.Description = DisplayName(toM.FirstNames, toM.LastName), DisplayName(fromM.FirstNames, fromM.LastName)
+	// Off the invoice each part of it paid, so that invoice is open again.
+	lines := acc.takeBack(payment, left, r, from)
+	for i := range lines {
+		lines[i].Description = DisplayName(toM.FirstNames, toM.LastName)
+	}
+	credit := ledger.Credit(r, left).For(to)
+	credit.Description = DisplayName(fromM.FirstNames, fromM.LastName)
 	id, _, err := Post(ctx, q, ledger.Entry{
 		Date: on, Description: or(why, DescribeMoved), RelatesTo: payment, CreatedBy: by,
-		Lines: []ledger.Line{debit, credit},
+		Lines: append(lines, credit),
 	})
 	return id, err
 }
