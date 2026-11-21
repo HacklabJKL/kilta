@@ -15,6 +15,7 @@ var fi = Messages{
 	SignIn:  "Kirjaudu sisään",
 	SignOut: "Kirjaudu ulos",
 	APIDocs: "API",
+	Account: "Tili",
 
 	NotLinkedTitle: "Tunnustasi ei ole vielä yhdistetty jäseneen",
 	NotLinkedBody:  "Kirjautuminen onnistui, mutta tunnusta ei ole vielä yhdistetty jäsentietoihisi. Pyydä hallitusta yhdistämään se. He tarvitsevat tämän tunnisteen:",
@@ -36,6 +37,7 @@ var fi = Messages{
 	Name:         "Nimi",
 	Reference:    "Viite",
 	Fee:          "Maksu",
+	Balance:      "Saldo",
 
 	AllMembers:      "Kaikki jäsenet",
 	Joined:          func(on string) string { return "liittynyt " + on },
@@ -224,6 +226,8 @@ var fi = Messages{
 			return "Maksu tai korjaus"
 		case "reverse":
 			return "Kumoaminen"
+		case "suspense-resolved":
+			return "Kohdistettu maksu"
 		}
 		return a
 	},
@@ -427,6 +431,7 @@ var en = Messages{
 	SignIn:  "Sign in",
 	SignOut: "Sign out",
 	APIDocs: "API",
+	Account: "Account",
 
 	NotLinkedTitle: "Your account is not linked to a member yet",
 	NotLinkedBody:  "You are signed in, but your account is not linked to your membership yet. Ask the board to link it. They will need this ID:",
@@ -448,6 +453,7 @@ var en = Messages{
 	Name:         "Name",
 	Reference:    "Reference",
 	Fee:          "Fee",
+	Balance:      "Balance",
 
 	AllMembers:      "All members",
 	Joined:          func(on string) string { return "joined " + on },
@@ -636,6 +642,8 @@ var en = Messages{
 			return "Payment or correction"
 		case "reverse":
 			return "Undo"
+		case "suspense-resolved":
+			return "Payment matched"
 		}
 		return a
 	},
