@@ -195,6 +195,29 @@ func TestOpenAPIIsGenerated(t *testing.T) {
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"list-members"`) {
 		t.Errorf("openapi: %d", rec.Code)
 	}
+	var doc struct {
+		Info  struct{ Description string }
+		Paths map[string]map[string]struct {
+			Security []map[string][]string
+		}
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(doc.Info.Description, "# Staying signed in") {
+		t.Errorf("the description has no guide to tokens")
+	}
+	for path, ops := range doc.Paths {
+		for method, op := range ops {
+			wantToken := strings.HasPrefix(path, "/api/")
+			if (len(op.Security) > 0) != wantToken {
+				t.Errorf("%s %s: security %v", method, path, op.Security)
+			}
+		}
+	}
+	if _, ok := doc.Paths["/.well-known/oauth-protected-resource"]; !ok {
+		t.Errorf("no provider metadata in the reference")
+	}
 }
 
 func TestUnknownHostsGetNothing(t *testing.T) {

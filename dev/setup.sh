@@ -48,7 +48,7 @@ go build -o kilta ./cmd/kilta
 ./kilta seed jyvaskyla >/dev/null
 
 for lab in jyvaskyla demo; do
-	KILTA_OIDC_CLIENT_SECRET=kilta-local-secret ./kilta lab signin -api-clients kilta-cli "$lab" "$issuer" kilta >/dev/null
+	KILTA_OIDC_CLIENT_SECRET=kilta-local-secret ./kilta lab signin -api-clients "kilta-cli kilta-door" "$lab" "$issuer" kilta >/dev/null
 	KILTA_DIRECTORY_CLIENT_SECRET=kilta-admin-local-secret ./kilta lab directory "$lab" kilta-admin >/dev/null
 done
 # testi's Keycloak user id, fixed in dev/keycloak/jyvaskyla-realm.json.

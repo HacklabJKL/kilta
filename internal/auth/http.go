@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -53,7 +54,7 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 				id, err := a.Providers.verifyAccessToken(ctx, cfg, token)
 				if errors.Is(err, ErrBadToken) {
 					slog.WarnContext(ctx, "api: bearer token refused", "lab", l.Slug, "reason", err)
-					w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+					w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer resource_metadata="%s%s", error="invalid_token"`, Origin(r), ProtectedResourcePath))
 					apiError(w, http.StatusUnauthorized, "invalid token")
 					return
 				}

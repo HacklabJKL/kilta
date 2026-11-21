@@ -20,6 +20,11 @@ import (
 // of the lab's api_clients. A token some other service got for its own use is
 // refused, even though the same provider signed it.
 
+// ProtectedResourcePath is where a lab names its provider, as OAuth 2.0
+// Protected Resource Metadata (RFC 9728), so a script can find where to get a
+// token from the lab's address alone. A refused token's 401 points to it.
+const ProtectedResourcePath = "/.well-known/oauth-protected-resource"
+
 // ErrBadToken means a token was refused. The caller is never told more.
 var ErrBadToken = errors.New("invalid token")
 
