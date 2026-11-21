@@ -172,7 +172,16 @@ func ResolveSuspense(ctx context.Context, db *sql.DB, paymentEntryID, memberID, 
 		return 0, err
 	}
 	defer tx.Rollback()
-	q := New(tx)
+	id, err := ResolveSuspenseIn(ctx, New(tx), paymentEntryID, memberID, invoiceID, on, by)
+	if err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
+}
+
+// ResolveSuspenseIn is ResolveSuspense within a transaction the caller has,
+// so the change can be recorded with it.
+func ResolveSuspenseIn(ctx context.Context, q *Queries, paymentEntryID, memberID, invoiceID int64, on date.Date, by string) (int64, error) {
 	accounts, err := LoadAccounts(ctx, q)
 	if err != nil {
 		return 0, err
@@ -205,7 +214,7 @@ func ResolveSuspense(ctx context.Context, db *sql.DB, paymentEntryID, memberID, 
 	if !posted {
 		return 0, fmt.Errorf("entry %d has already been matched", paymentEntryID)
 	}
-	return id, tx.Commit()
+	return id, nil
 }
 
 // SuspenseSource marks the entries that match a payment out of suspense; the

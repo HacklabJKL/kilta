@@ -30,6 +30,13 @@ type Account struct {
 	Archived int64
 }
 
+type BankBalance struct {
+	AsOf        date.Date
+	AmountCents money.Cents
+	RecordedBy  sql.NullString
+	RecordedAt  timestamp.Time
+}
+
 type BankCategory struct {
 	ID   int64
 	Name string

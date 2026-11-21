@@ -45,6 +45,9 @@ const (
 	ProviderReceivable = "provider_receivable"
 	// Payment providers' commissions: the lab's cost, not the member's debt.
 	ProviderFees = "provider_fees"
+	// Money in that nobody owed: what the board takes out of suspense as not
+	// a member's payment.
+	OtherIncome = "other_income"
 )
 
 // Entry is a journal entry to post.
