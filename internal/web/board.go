@@ -33,12 +33,12 @@ import (
 func registerBoard(mux *http.ServeMux) {
 	mux.HandleFunc("GET /members/new", board(newMemberPage))
 	mux.HandleFunc("POST /members", board(createMember))
-	mux.HandleFunc("POST /members/{id}/details", board(memberForm(updateDetails)))
-	mux.HandleFunc("POST /members/{id}/status", board(memberForm(changeStatus)))
-	mux.HandleFunc("POST /members/{id}/fee", board(memberForm(changeFee)))
-	mux.HandleFunc("POST /members/{id}/payment", board(memberForm(recordPayment)))
-	mux.HandleFunc("POST /members/{id}/adjustment", board(memberForm(postAdjustment)))
-	mux.HandleFunc("POST /members/{id}/reverse", board(memberForm(reverseEntry)))
+	mux.HandleFunc("POST /members/{id}/details", board(memberForm(views.DoDetails, updateDetails)))
+	mux.HandleFunc("POST /members/{id}/status", board(memberForm(views.DoStatus, changeStatus)))
+	mux.HandleFunc("POST /members/{id}/fee", board(memberForm(views.DoFee, changeFee)))
+	mux.HandleFunc("POST /members/{id}/payment", board(memberForm(views.DoPayment, recordPayment)))
+	mux.HandleFunc("POST /members/{id}/adjustment", board(memberForm(views.DoAdjustment, postAdjustment)))
+	mux.HandleFunc("POST /members/{id}/reverse", board(memberForm(views.DoReverse, reverseEntry)))
 }
 
 // board lets only the board through. Someone signed out is sent to sign in;
@@ -183,8 +183,8 @@ func memberURL(id int64) string { return "/members/" + strconv.FormatInt(id, 10)
 type memberChange func(ctx context.Context, f *form, l *lab.Lab, id int64, actor string) error
 
 // memberForm runs a change and sends the browser back to the member's page,
-// or shows the page again with what went wrong.
-func memberForm(change memberChange) http.HandlerFunc {
+// or shows the page again with the form, do, open and what went wrong.
+func memberForm(do string, change memberChange) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -208,7 +208,7 @@ func memberForm(change memberChange) http.HandlerFunc {
 				serverError(w, r, err)
 				return
 			}
-			showMember(&statusWriter{ResponseWriter: w, status: http.StatusUnprocessableEntity}, r, id, msg)
+			showMember(&statusWriter{ResponseWriter: w, status: http.StatusUnprocessableEntity}, r, id, views.PageOverview, do, msg)
 			return
 		}
 		http.Redirect(w, r, memberURL(id), http.StatusSeeOther)

@@ -286,8 +286,14 @@ func TestTheBoardManagesDoorAccessOnTheMemberPage(t *testing.T) {
 	}
 
 	page := get(h, jkl, "/members/1").Body.String()
-	if !strings.Contains(page, "Kulkuoikeus") || !strings.Contains(page, `action="/members/1/credentials"`) {
-		t.Fatal("the board's member page has no door access section")
+	if !strings.Contains(page, "Kulkuoikeus") || !strings.Contains(page, `href="/members/1?do=credential"`) {
+		t.Fatal("the board's member page has no door access section, or no way to add a credential")
+	}
+	if page := get(h, jkl, "/members/1?do=credential").Body.String(); !strings.Contains(page, `action="/members/1/credentials"`) {
+		t.Fatal("?do=credential does not open the form to add one")
+	}
+	if page := get(h, jkl, "/members/1?do=capability").Body.String(); !strings.Contains(page, `action="/members/1/capabilities"`) {
+		t.Fatal("?do=capability does not open the form to grant one")
 	}
 
 	rec := form("/members/1/credentials", url.Values{"kind": {"ssh"}, "value": {doorKey + " testi@laptop"}})
@@ -313,13 +319,13 @@ func TestTheBoardManagesDoorAccessOnTheMemberPage(t *testing.T) {
 		t.Error("after granting door.unlock, the page should offer to revoke it and no longer warn")
 	}
 
-	// The same key again is refused, and the page says why.
+	// The same key again is refused, and the form opens again saying why.
 	rec = form("/members/1/credentials", url.Values{"kind": {"ssh"}, "value": {doorKey}})
-	if loc := rec.Header().Get("Location"); loc != "/members/1?door=credential-held#door-access" {
+	if loc := rec.Header().Get("Location"); loc != "/members/1?do=credential&door=credential-held" {
 		t.Fatalf("a held key: %d %q", rec.Code, loc)
 	}
-	if page := get(h, jkl, "/members/1?door=credential-held").Body.String(); !strings.Contains(page, "Tunniste on jo") {
-		t.Error("the refusal is not explained")
+	if page := get(h, jkl, "/members/1?do=credential&door=credential-held").Body.String(); !strings.Contains(page, "Tunniste on jo") || !strings.Contains(page, `action="/members/1/credentials"`) {
+		t.Error("the refusal is not explained above the form")
 	}
 
 	if rec := form("/members/1/capabilities/door.unlock/revoke", url.Values{"on": {"2026-11-18"}}); rec.Code != http.StatusSeeOther {
@@ -327,6 +333,9 @@ func TestTheBoardManagesDoorAccessOnTheMemberPage(t *testing.T) {
 	}
 	if rec := form("/members/1/capabilities", url.Values{"capability": {"door.unlock"}, "on": {"2026-02-30"}}); !strings.Contains(rec.Header().Get("Location"), "capability-invalid") {
 		t.Errorf("an impossible day: %q", rec.Header().Get("Location"))
+	}
+	if rec := form("/members/1/credentials/9/deactivate", nil); rec.Header().Get("Location") != "/members/1?door=not-found#door-access" {
+		t.Errorf("deactivating a credential that is not there: %q", rec.Header().Get("Location"))
 	}
 	if rec := form("/members/1/credentials/1/deactivate", nil); rec.Code != http.StatusSeeOther {
 		t.Fatalf("deactivating: %d", rec.Code)

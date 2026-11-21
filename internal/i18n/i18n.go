@@ -77,7 +77,6 @@ type Messages struct {
 
 	// Member page
 	AllMembers      string
-	Joined          func(on string) string
 	OldReference    func(ref string) string
 	ChargedTotal    string
 	PaidTotal       string
@@ -118,7 +117,6 @@ type Messages struct {
 	MonthlyFee         string
 	FeeStartsOn        string
 	Save               string
-	Manage             string
 	EditDetails        string
 	ChangeStatus       string
 	StatusHelp         string
@@ -248,6 +246,19 @@ type Messages struct {
 	Revoke             string
 	DoorError          func(code string) string // why a change was refused
 	NoDoorUnlock       string                   // has credentials but no door.unlock today
+
+	// The member page's summary and actions
+	Summary             string
+	Actions             string
+	Overview            string
+	MoneyGroup          string // the heading over the money actions
+	MembershipGroup     string // the heading over the membership actions
+	RecordPaymentByHand string
+	GrantCapability     string
+	Cancel              string
+	OpenInvoices        string
+	AllEntries          func(n int) string
+	DoorSummary         func(active int, opens bool) string // active credentials; whether door.unlock is in force
 }
 
 // For returns the messages in a language, Finnish if it is not one we have.

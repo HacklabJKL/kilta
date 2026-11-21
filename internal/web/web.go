@@ -35,7 +35,9 @@ func Register(mux *http.ServeMux, a *auth.Auth) {
 	mux.Handle("GET /static/", http.FileServerFS(static))
 	mux.HandleFunc("GET /{$}", home)
 	dir := registerDirectory(mux, a)
-	mux.HandleFunc("GET /members/{id}", dir.around(memberPage))
+	mux.HandleFunc("GET /members/{id}", dir.around(memberPage(views.PageOverview)))
+	mux.HandleFunc("GET /members/{id}/ledger", memberPage(views.PageLedger))
+	mux.HandleFunc("GET /members/{id}/history", memberPage(views.PageHistory))
 	mux.HandleFunc("POST /lang", setLanguage)
 	registerBoard(mux)
 	registerAccess(mux)
@@ -148,28 +150,39 @@ func membersPage(w http.ResponseWriter, r *http.Request) {
 	render(w, r, views.MembersPage(out, sum))
 }
 
-func memberPage(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
-		http.NotFound(w, r)
-		return
+// memberPage serves one part of a member's page. The board may open one of
+// its forms on the overview with ?do=.
+func memberPage(page string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		v := auth.FromContext(ctx)
+		switch {
+		case v == nil:
+			http.Redirect(w, r, auth.LoginURL(r), http.StatusSeeOther)
+			return
+		case !v.MaySee(id), page == views.PageHistory && !v.Board:
+			// Not found rather than forbidden: whether a member exists is not
+			// someone else's business.
+			http.NotFound(w, r)
+			return
+		}
+		do := ""
+		if page == views.PageOverview {
+			do = r.URL.Query().Get("do")
+		}
+		showMember(w, r, id, page, do, "")
 	}
-	if v := auth.FromContext(ctx); v == nil {
-		http.Redirect(w, r, auth.LoginURL(r), http.StatusSeeOther)
-		return
-	} else if !v.MaySee(id) {
-		// Not found rather than forbidden: whether a member exists is not
-		// someone else's business.
-		http.NotFound(w, r)
-		return
-	}
-	showMember(w, r, id, "")
 }
 
-// showMember renders a member's page; for the board, with its forms and,
-// after a form that could not be saved, why.
-func showMember(w http.ResponseWriter, r *http.Request, id int64, problem string) {
+// showMember renders a part of a member's page; for the board, with its
+// actions and the form do names open at the top, saying why it was not
+// saved if problem is set.
+func showMember(w http.ResponseWriter, r *http.Request, id int64, page, do, problem string) {
 	ctx := r.Context()
 	l := lab.FromContext(ctx)
 	m, err := l.Q.GetMember(ctx, id)
@@ -196,14 +209,22 @@ func showMember(w http.ResponseWriter, r *http.Request, id int64, problem string
 		serverError(w, r, err)
 		return
 	}
+	charges, err := l.Q.RecurringChargesOfMember(ctx, id)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
 
 	view := views.MemberView{
+		ID:            id,
+		Page:          page,
 		Name:          labdb.DisplayName(m.FirstNames, m.LastName),
 		Nick:          m.Nick.String,
 		Reference:     m.Reference.String,
 		OldReferences: oldRefs,
 		Status:        membership.StatusOf(intervals),
 		JoinedOn:      m.JoinedOn,
+		Fee:           membership.MonthlyFee(labdb.Recurring(charges), l.Today()),
 	}
 	// The member's lines on the receivables account. Shown from the member's
 	// side, like a bank account: a credit adds to their balance, a debit
@@ -237,16 +258,27 @@ func showMember(w http.ResponseWriter, r *http.Request, id int64, problem string
 			Total: inv.TotalCents, Open: inv.Open,
 		})
 	}
+	if view.Door, err = doorAccess(r, id); err != nil {
+		serverError(w, r, err)
+		return
+	}
 	if v := auth.FromContext(ctx); v != nil && v.Board {
 		if view.Board, err = boardView(ctx, l, m, view.Status, account, problem); err != nil {
 			serverError(w, r, err)
 			return
 		}
+		view.Email, view.Phone = m.Email.String, m.Phone.String
+		if slices.Contains(views.Doable, do) && (do != views.DoReverse || len(view.Board.Entries) > 0) {
+			view.Do = do
+		}
+		// A door access form that was refused says why above the form.
+		if (view.Do == views.DoCredential || view.Do == views.DoCapability) && view.Door.Error != "" {
+			view.Board.Problem = i18n.T(ctx).DoorError(view.Door.Error)
+			view.Door.Error = ""
+		}
 	}
-	view.SSO = ssoSection(w, r, m)
-	if view.Door, err = doorAccess(r, id); err != nil {
-		serverError(w, r, err)
-		return
+	if page == views.PageOverview {
+		view.SSO = ssoSection(w, r, m)
 	}
 	render(w, r, views.MemberPage(view))
 }

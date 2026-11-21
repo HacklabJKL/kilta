@@ -10,14 +10,41 @@ import (
 	"github.com/HacklabJKL/kilta/internal/money"
 )
 
+// The parts of a member's page, each its own URL.
+const (
+	PageOverview = ""        // /members/{id}
+	PageLedger   = "ledger"  // /members/{id}/ledger
+	PageHistory  = "history" // /members/{id}/history, the board's only
+)
+
+// The board's forms, opened one at a time with ?do= on the member's page.
+const (
+	DoPayment    = "payment"
+	DoAdjustment = "adjustment"
+	DoReverse    = "reverse"
+	DoStatus     = "status"
+	DoFee        = "fee"
+	DoDetails    = "details"
+	DoCredential = "credential"
+	DoCapability = "capability"
+)
+
+// Doable is every ?do= the page has a form for.
+var Doable = []string{DoPayment, DoAdjustment, DoReverse, DoStatus, DoFee, DoDetails, DoCredential, DoCapability}
+
 // MemberView is everything on a member's page.
 type MemberView struct {
+	ID            int64
+	Page          string // PageOverview, PageLedger or PageHistory
+	Do            string // the board's form to show at the top; empty for none
 	Name          string
 	Nick          string
 	Reference     string
 	OldReferences []string
 	Status        membership.Status
-	JoinedOn      *date.Date // nil for an applicant
+	JoinedOn      *date.Date  // nil for an applicant
+	Fee           money.Cents // a month's recurring charges today
+	Email, Phone  string      // for the board; empty for anyone else
 	Charged       money.Cents
 	Paid          money.Cents
 	Balance       money.Cents
@@ -27,8 +54,8 @@ type MemberView struct {
 	// The board's forms; nil for anyone else.
 	Board *BoardView
 	// The single sign-on section, for the board; nil for anyone else.
-	SSO templ.Component
-	Door     DoorAccessView
+	SSO  templ.Component
+	Door DoorAccessView
 }
 
 // LedgerLine is one line of the member's account.
@@ -52,119 +79,362 @@ type InvoiceLine struct {
 	Open      money.Cents
 }
 
+// recentLines is how many ledger lines the overview shows; the rest are on
+// the ledger page.
+const recentLines = 5
+
+func (m MemberView) path(rest string) string { return MemberPath(m.ID) + rest }
+
+func (m MemberView) doURL(do string) string { return m.path("?do=" + do) }
+
+// currentIf marks the link to the page someone is on, when on is true.
+func currentIf(on bool) templ.Attributes {
+	if on {
+		return templ.Attributes{"aria-current": "page"}
+	}
+	return nil
+}
+
+// MemberPage is a member's page: a summary and, for the board, its actions
+// beside the page's content.
 templ MemberPage(m MemberView) {
 	@Layout(m.Name) {
+		<style>
+			/* The summary beside the content needs more room than other pages. */
+			.wrap:has(.member) { max-width: 68rem; }
+			@scope (.member) {
+				:scope { display: grid; grid-template-columns: 17rem minmax(0, 1fr); gap: 1.75rem; align-items: start; }
+				aside { display: grid; gap: 1rem; }
+				.card { background: var(--card); border: 1px solid var(--rule); border-radius: 5px; padding: 1rem 1.1rem; }
+				.summary h2 { margin: 0; font-size: 1.3rem; line-height: 1.3; }
+				.summary .sub { margin: 0.15rem 0 0; color: var(--soft); }
+				.pill {
+					display: inline-block; font-size: 0.78rem; line-height: 1.5; padding: 0 0.55rem; border-radius: 999px;
+					border: 1px solid var(--accent); color: var(--accent); font-weight: 600; white-space: nowrap;
+				}
+				.balance { display: grid; margin: 0.9rem 0; padding: 0.8rem 0; border-block: 1px solid var(--rule); }
+				.balance span { font-size: 0.72rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--soft); }
+				.balance strong { font-size: 1.8rem; line-height: 1.2; font-weight: 400; font-variant-numeric: tabular-nums; }
+				dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; margin: 0; font-size: 0.88rem; }
+				dt { color: var(--soft); }
+				dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+				nav h3 {
+					font-size: 0.7rem; letter-spacing: 0.09em; text-transform: uppercase; color: var(--soft);
+					margin: 1rem 0 0.2rem; font-weight: 600;
+				}
+				nav ul { list-style: none; margin: 0; padding: 0; }
+				nav > ul:first-child { margin-bottom: -0.25rem; }
+				nav a { display: block; padding: 0.28rem 0.6rem; margin: 0 -0.6rem; border-radius: 4px; text-decoration: none; color: var(--ink); }
+				nav a:hover { background: var(--bg); color: var(--accent); }
+				nav a[aria-current] { background: var(--bg); box-shadow: inset 3px 0 var(--accent); font-weight: 600; }
+				nav .count { color: var(--soft); font-size: 0.85rem; font-weight: 400; }
+				a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+				.content > :first-child, .content > :first-child > h2:first-child { margin-top: 0; }
+				.content h2 { margin-top: 2.25rem; }
+				.more { margin: 0.5rem 0 0; font-size: 0.93rem; }
+				@media (min-width: 54rem) and (min-height: 52rem) { aside { position: sticky; top: 1rem; } }
+				@media (max-width: 54rem) {
+					:scope { grid-template-columns: minmax(0, 1fr); }
+					nav { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+					nav h3 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+					nav ul, nav li { display: contents; }
+					nav a { margin: 0; border: 1px solid var(--rule); border-radius: 999px; padding: 0.25rem 0.75rem; font-size: 0.9rem; }
+					nav a[aria-current] { box-shadow: none; border-color: var(--accent); }
+					:scope.doing > .content { order: -1; }
+				}
+			}
+		</style>
 		if v := auth.FromContext(ctx); v != nil && v.Board {
 			<p><a href="/">← { i18n.T(ctx).AllMembers }</a></p>
 		}
-		<section class="member-head">
-			<style>
-				@scope {
-					h2 { margin-bottom: 0.25rem; }
-					p { margin-top: 0; }
-				}
-			</style>
-			<h2>
-				{ m.Name }
-				if m.Nick != "" {
-					<span class="muted">{ m.Nick }</span>
-				}
-			</h2>
-			<p class="muted">
-				{ i18n.T(ctx).Status(m.Status) } ·
-				if m.JoinedOn != nil {
-					{ i18n.T(ctx).Joined(i18n.Date(ctx, *m.JoinedOn)) } ·
-				}
-				{ i18n.T(ctx).Reference } <span class="ref">{ m.Reference }</span>
-				for _, old := range m.OldReferences {
-					({ i18n.T(ctx).OldReference(old) })
-				}
-			</p>
-		</section>
-		@Stats(
-			Stat{Label: i18n.T(ctx).ChargedTotal, Value: i18n.Money(ctx, m.Charged)},
-			Stat{Label: i18n.T(ctx).PaidTotal, Value: i18n.Money(ctx, m.Paid)},
-			Stat{Label: i18n.T(ctx).Balance, Value: i18n.Money(ctx, m.Balance), Class: SignClass(m.Balance)},
-		)
-		if len(m.Invoices) > 0 {
-			<h2>{ i18n.T(ctx).Invoices }</h2>
-			<div class="scroll">
-				<table>
-					<thead>
-						<tr>
-							<th>{ i18n.T(ctx).Invoice }</th>
-							<th>{ i18n.T(ctx).Date }</th>
-							<th>{ i18n.T(ctx).Due }</th>
-							<th>{ i18n.T(ctx).Reference }</th>
-							<th>{ i18n.T(ctx).Amount }</th>
-							<th>{ i18n.T(ctx).Open }</th>
-						</tr>
-					</thead>
-					<tbody>
-						for _, inv := range m.Invoices {
-							<tr>
-								<td>{ strconv.FormatInt(inv.ID, 10) }</td>
-								<td class="muted">{ i18n.Date(ctx, inv.IssuedOn) }</td>
-								<td class="muted">{ i18n.Date(ctx, inv.DueOn) }</td>
-								<td class="ref">
-									if inv.Reference != "" {
-										{ inv.Reference }
-									} else {
-										{ m.Reference }
-									}
-								</td>
-								<td class="num">{ i18n.Money(ctx, inv.Total) }</td>
-								if inv.Open == 0 {
-									<td class="num credit">{ i18n.T(ctx).InvoicePaid }</td>
-								} else {
-									<td class="num debt">{ i18n.Money(ctx, inv.Open) }</td>
-								}
-							</tr>
+		<div class={ "member", templ.KV("doing", m.Do != "") }>
+			<aside>
+				@memberSummary(m)
+				@memberNav(m)
+			</aside>
+			<div class="content">
+				switch m.Page {
+					case PageLedger:
+						@ledgerPage(m)
+					case PageHistory:
+						if m.Board != nil {
+							<section class="board">
+								@formStyles()
+								<h2>{ i18n.T(ctx).History }</h2>
+								@historyTable(m.Board.History)
+							</section>
 						}
-					</tbody>
-				</table>
+					default:
+						@memberOverview(m)
+				}
 			</div>
+		</div>
+	}
+}
+
+templ memberSummary(m MemberView) {
+	<section class="card summary" aria-label={ i18n.T(ctx).Summary }>
+		<h2>{ m.Name }</h2>
+		<p class="sub">
+			if m.Nick != "" {
+				{ m.Nick } ·
+			}
+			<span class="pill">{ i18n.T(ctx).Status(m.Status) }</span>
+		</p>
+		<div class="balance">
+			<span>{ i18n.T(ctx).Balance }</span>
+			<strong class={ SignClass(m.Balance) }>{ i18n.Money(ctx, m.Balance) }</strong>
+		</div>
+		<dl>
+			if m.Fee != 0 {
+				<dt>{ i18n.T(ctx).Fee }</dt>
+				<dd>{ i18n.Money(ctx, m.Fee) } · { i18n.T(ctx).Every(1) }</dd>
+			}
+			<dt>{ i18n.T(ctx).Reference }</dt>
+			<dd>
+				<span class="ref">{ m.Reference }</span>
+				for _, old := range m.OldReferences {
+					<br/>
+					<span class="muted">{ i18n.T(ctx).OldReference(old) }</span>
+				}
+			</dd>
+			if m.JoinedOn != nil {
+				<dt>{ i18n.T(ctx).JoinedOn }</dt>
+				<dd>{ i18n.Date(ctx, *m.JoinedOn) }</dd>
+			}
+			if m.Email != "" {
+				<dt>{ i18n.T(ctx).Email }</dt>
+				<dd>{ m.Email }</dd>
+			}
+			if m.Phone != "" {
+				<dt>{ i18n.T(ctx).Phone }</dt>
+				<dd>{ m.Phone }</dd>
+			}
+			<dt>{ i18n.T(ctx).DoorAccess }</dt>
+			<dd>{ i18n.T(ctx).DoorSummary(m.Door.ActiveCredentials(), m.Door.Opens) }</dd>
+		</dl>
+	</section>
+}
+
+// memberNav is the way around a member's page: for the board, every action,
+// grouped; for the member, the overview and the ledger.
+templ memberNav(m MemberView) {
+	<nav class="card" aria-label={ i18n.T(ctx).Actions }>
+		<ul>
+			<li><a href={ templ.SafeURL(m.path("")) } { currentIf(m.Page == PageOverview && m.Do == "")... }>{ i18n.T(ctx).Overview }</a></li>
+		</ul>
+		if b := m.Board; b != nil {
+			<h3>{ i18n.T(ctx).MoneyGroup }</h3>
+			<ul>
+				@doLink(m, DoPayment, i18n.T(ctx).RecordPaymentByHand)
+				@doLink(m, DoAdjustment, i18n.T(ctx).Adjustment)
+				if len(b.Entries) > 0 {
+					@doLink(m, DoReverse, i18n.T(ctx).ReverseEntry)
+				}
+				@ledgerLink(m)
+			</ul>
+			<h3>{ i18n.T(ctx).MembershipGroup }</h3>
+			<ul>
+				@doLink(m, DoStatus, i18n.T(ctx).ChangeStatus)
+				@doLink(m, DoFee, i18n.T(ctx).ChangeFee)
+				@doLink(m, DoDetails, i18n.T(ctx).EditDetails)
+				<li>
+					<a href={ templ.SafeURL(m.path("/history")) } { currentIf(m.Page == PageHistory)... }>
+						{ i18n.T(ctx).History } <span class="count">{ strconv.Itoa(len(b.History)) }</span>
+					</a>
+				</li>
+			</ul>
+			<h3>{ i18n.T(ctx).DoorAccess }</h3>
+			<ul>
+				@doLink(m, DoCredential, i18n.T(ctx).AddCredential)
+				@doLink(m, DoCapability, i18n.T(ctx).GrantCapability)
+			</ul>
+		} else {
+			<ul>
+				@ledgerLink(m)
+			</ul>
+		}
+	</nav>
+}
+
+templ doLink(m MemberView, do, label string) {
+	<li><a href={ templ.SafeURL(m.doURL(do)) } { currentIf(m.Do == do)... }>{ label }</a></li>
+}
+
+templ ledgerLink(m MemberView) {
+	<li>
+		<a href={ templ.SafeURL(m.path("/ledger")) } { currentIf(m.Page == PageLedger)... }>
+			{ i18n.T(ctx).Ledger } <span class="count">{ strconv.Itoa(len(m.Ledger)) }</span>
+		</a>
+	</li>
+}
+
+// memberOverview is the main part of a member's page: the form the board
+// asked for, if any, then money, door access and single sign-on.
+templ memberOverview(m MemberView) {
+	if m.Board != nil && m.Do != "" {
+		@boardTask(m)
+	}
+	<section id="money">
+		if open := openInvoices(m.Invoices); len(open) > 0 {
+			<h2>{ i18n.T(ctx).OpenInvoices }</h2>
+			@invoiceTable(m.Reference, open)
 		}
 		<h2>{ i18n.T(ctx).Ledger }</h2>
-		if len(m.Ledger) == 0 {
-			<div class="empty">{ i18n.T(ctx).NoLedgerEntries }</div>
-		} else {
-			<div class="scroll">
-				<table>
-					<thead>
-						<tr>
-							<th>{ i18n.T(ctx).Date }</th>
-							<th>{ i18n.T(ctx).Kind }</th>
-							<th>{ i18n.T(ctx).Description }</th>
-							<th>{ i18n.T(ctx).Amount }</th>
-							<th>{ i18n.T(ctx).Balance }</th>
-						</tr>
-					</thead>
-					<tbody>
-						for _, e := range m.Ledger {
-							<tr>
-								<td class="muted">{ i18n.Date(ctx, e.Date) }</td>
-								<td>{ i18n.T(ctx).EntryKind(e.Kind) }</td>
-								<td>
-									{ e.Description }
-									if e.Invoice != 0 {
-										<span class="muted">· { i18n.T(ctx).Invoice } { strconv.FormatInt(e.Invoice, 10) }</span>
-									}
-								</td>
-								@Money(e.Amount)
-								<td class="num muted">{ i18n.Money(ctx, e.After) }</td>
-							</tr>
+		@ledgerTable(m.Ledger[:min(len(m.Ledger), recentLines)])
+		if len(m.Ledger) > recentLines {
+			<p class="more"><a href={ templ.SafeURL(m.path("/ledger")) }>{ i18n.T(ctx).AllEntries(len(m.Ledger)) } →</a></p>
+		}
+	</section>
+	@DoorAccess(m.Door)
+	if m.SSO != nil {
+		@m.SSO
+	}
+}
+
+// boardTask is the form the board picked from the actions, with why it was
+// not saved if it was sent and refused.
+templ boardTask(m MemberView) {
+	<section class="board task" aria-labelledby="task">
+		@formStyles()
+		<h2 id="task">
+			switch m.Do {
+				case DoPayment:
+					{ i18n.T(ctx).RecordPaymentByHand }
+				case DoAdjustment:
+					{ i18n.T(ctx).Adjustment }
+				case DoReverse:
+					{ i18n.T(ctx).ReverseEntry }
+				case DoStatus:
+					{ i18n.T(ctx).ChangeStatus }
+				case DoFee:
+					{ i18n.T(ctx).ChangeFee }
+				case DoDetails:
+					{ i18n.T(ctx).EditDetails }
+				case DoCredential:
+					{ i18n.T(ctx).AddCredential }
+				case DoCapability:
+					{ i18n.T(ctx).GrantCapability }
+			}
+		</h2>
+		@problem(m.Board.Problem)
+		switch m.Do {
+			case DoPayment:
+				@paymentForm(*m.Board)
+			case DoAdjustment:
+				@adjustmentForm(*m.Board)
+			case DoReverse:
+				@reverseForm(*m.Board)
+			case DoStatus:
+				@statusForm(*m.Board)
+			case DoFee:
+				@feeForm(*m.Board)
+			case DoDetails:
+				@detailsForm(*m.Board)
+			case DoCredential:
+				@credentialForm(m.Door)
+			case DoCapability:
+				@capabilityForm(m.Door)
+		}
+	</section>
+}
+
+// ledgerPage is the member's whole account.
+templ ledgerPage(m MemberView) {
+	<h2>{ i18n.T(ctx).Ledger }</h2>
+	@Stats(
+		Stat{Label: i18n.T(ctx).ChargedTotal, Value: i18n.Money(ctx, m.Charged)},
+		Stat{Label: i18n.T(ctx).PaidTotal, Value: i18n.Money(ctx, m.Paid)},
+		Stat{Label: i18n.T(ctx).Balance, Value: i18n.Money(ctx, m.Balance), Class: SignClass(m.Balance)},
+	)
+	@ledgerTable(m.Ledger)
+	if len(m.Invoices) > 0 {
+		<h2>{ i18n.T(ctx).Invoices }</h2>
+		@invoiceTable(m.Reference, m.Invoices)
+	}
+}
+
+func openInvoices(all []InvoiceLine) []InvoiceLine {
+	var out []InvoiceLine
+	for _, inv := range all {
+		if inv.Open != 0 {
+			out = append(out, inv)
+		}
+	}
+	return out
+}
+
+templ invoiceTable(memberRef string, invoices []InvoiceLine) {
+	<div class="scroll">
+		<table>
+			<thead>
+				<tr>
+					<th>{ i18n.T(ctx).Invoice }</th>
+					<th>{ i18n.T(ctx).Date }</th>
+					<th>{ i18n.T(ctx).Due }</th>
+					<th>{ i18n.T(ctx).Reference }</th>
+					<th>{ i18n.T(ctx).Amount }</th>
+					<th>{ i18n.T(ctx).Open }</th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, inv := range invoices {
+					<tr>
+						<td>{ strconv.FormatInt(inv.ID, 10) }</td>
+						<td class="muted">{ i18n.Date(ctx, inv.IssuedOn) }</td>
+						<td class="muted">{ i18n.Date(ctx, inv.DueOn) }</td>
+						<td class="ref">
+							if inv.Reference != "" {
+								{ inv.Reference }
+							} else {
+								{ memberRef }
+							}
+						</td>
+						<td class="num">{ i18n.Money(ctx, inv.Total) }</td>
+						if inv.Open == 0 {
+							<td class="num credit">{ i18n.T(ctx).InvoicePaid }</td>
+						} else {
+							<td class="num debt">{ i18n.Money(ctx, inv.Open) }</td>
 						}
-					</tbody>
-				</table>
-			</div>
-		}
-		if m.Board != nil {
-			@boardTools(*m.Board)
-		}
-		if m.SSO != nil {
-			@m.SSO
-		}
-		@DoorAccess(m.Door)
+					</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+}
+
+templ ledgerTable(lines []LedgerLine) {
+	if len(lines) == 0 {
+		<div class="empty">{ i18n.T(ctx).NoLedgerEntries }</div>
+	} else {
+		<div class="scroll">
+			<table>
+				<thead>
+					<tr>
+						<th>{ i18n.T(ctx).Date }</th>
+						<th>{ i18n.T(ctx).Kind }</th>
+						<th>{ i18n.T(ctx).Description }</th>
+						<th>{ i18n.T(ctx).Amount }</th>
+						<th>{ i18n.T(ctx).Balance }</th>
+					</tr>
+				</thead>
+				<tbody>
+					for _, e := range lines {
+						<tr>
+							<td class="muted">{ i18n.Date(ctx, e.Date) }</td>
+							<td>{ i18n.T(ctx).EntryKind(e.Kind) }</td>
+							<td>
+								{ e.Description }
+								if e.Invoice != 0 {
+									<span class="muted">· { i18n.T(ctx).Invoice } { strconv.FormatInt(e.Invoice, 10) }</span>
+								}
+							</td>
+							@Money(e.Amount)
+							<td class="num muted">{ i18n.Money(ctx, e.After) }</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
 	}
 }

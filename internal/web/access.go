@@ -18,26 +18,26 @@ import (
 )
 
 func registerAccess(mux *http.ServeMux) {
-	mux.HandleFunc("POST /members/{id}/credentials", accessForm(func(r *http.Request, l *lab.Lab, id int64, ch labdb.Change) error {
+	mux.HandleFunc("POST /members/{id}/credentials", accessForm(views.DoCredential, func(r *http.Request, l *lab.Lab, id int64, ch labdb.Change) error {
 		return credentialError(labdb.AddCredential(r.Context(), l.DB, id, labdb.NewCredential{
 			Kind: r.FormValue("kind"), Value: r.FormValue("value"), Label: r.FormValue("label"),
 		}, ch))
 	}))
-	mux.HandleFunc("POST /members/{id}/credentials/{credential}/deactivate", accessForm(func(r *http.Request, l *lab.Lab, id int64, ch labdb.Change) error {
+	mux.HandleFunc("POST /members/{id}/credentials/{credential}/deactivate", accessForm("", func(r *http.Request, l *lab.Lab, id int64, ch labdb.Change) error {
 		credential, err := strconv.ParseInt(r.PathValue("credential"), 10, 64)
 		if err != nil {
 			return errNotFound
 		}
 		return credentialError(labdb.DeactivateCredential(r.Context(), l.DB, id, credential, ch))
 	}))
-	mux.HandleFunc("POST /members/{id}/capabilities", accessForm(func(r *http.Request, l *lab.Lab, id int64, ch labdb.Change) error {
+	mux.HandleFunc("POST /members/{id}/capabilities", accessForm(views.DoCapability, func(r *http.Request, l *lab.Lab, id int64, ch labdb.Change) error {
 		on, err := date.Parse(r.FormValue("on"))
 		if err != nil {
 			return errCapabilityInvalid
 		}
 		return capabilityError(labdb.GrantCapability(r.Context(), l.DB, id, r.FormValue("capability"), on, ch))
 	}))
-	mux.HandleFunc("POST /members/{id}/capabilities/{capability}/revoke", accessForm(func(r *http.Request, l *lab.Lab, id int64, ch labdb.Change) error {
+	mux.HandleFunc("POST /members/{id}/capabilities/{capability}/revoke", accessForm("", func(r *http.Request, l *lab.Lab, id int64, ch labdb.Change) error {
 		on, err := date.Parse(r.FormValue("on"))
 		if err != nil {
 			return errCapabilityInvalid
@@ -87,8 +87,9 @@ func commonError(err error) error {
 }
 
 // accessForm handles one of the board's door access forms: the change, then
-// back to the member's page, with a message if the change was refused.
-func accessForm(change func(r *http.Request, l *lab.Lab, id int64, ch labdb.Change) error) http.HandlerFunc {
+// back to the member's page, with a message if the change was refused. A
+// refused form opened with ?do= is opened again, with the message above it.
+func accessForm(do string, change func(r *http.Request, l *lab.Lab, id int64, ch labdb.Change) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		v := auth.FromContext(r.Context())
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -102,6 +103,9 @@ func accessForm(change func(r *http.Request, l *lab.Lab, id int64, ch labdb.Chan
 		switch {
 		case errors.As(err, &code) && code == errNotFound && !memberExists(r.Context(), id):
 			http.NotFound(w, r)
+			return
+		case errors.As(err, &code) && do != "":
+			http.Redirect(w, r, back+"?"+url.Values{"do": {do}, "door": {string(code)}}.Encode(), http.StatusSeeOther)
 			return
 		case errors.As(err, &code):
 			back += "?" + url.Values{"door": {string(code)}}.Encode()
@@ -157,5 +161,6 @@ func doorAccess(r *http.Request, id int64) (views.DoorAccessView, error) {
 	for _, c := range d.Credentials {
 		d.Locked = d.Locked || (c.Active && !door)
 	}
+	d.Opens = door
 	return d, nil
 }

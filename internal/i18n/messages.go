@@ -43,7 +43,6 @@ var fi = Messages{
 	ChargedTo:    "Laskutettu asti",
 
 	AllMembers:      "Kaikki jäsenet",
-	Joined:          func(on string) string { return "liittynyt " + on },
 	OldReference:    func(ref string) string { return "vanha viite " + ref },
 	ChargedTotal:    "Laskutettu yhteensä",
 	PaidTotal:       "Maksettu yhteensä",
@@ -207,7 +206,6 @@ var fi = Messages{
 	MonthlyFee:         "Jäsenmaksu kuukaudessa",
 	FeeStartsOn:        "Maksu alkaen",
 	Save:               "Tallenna",
-	Manage:             "Hallinta",
 	EditDetails:        "Muokkaa tietoja",
 	ChangeStatus:       "Muuta tilaa",
 	StatusHelp:         "Jäsen-tila aloittaa jäsenyyden annettuna päivänä, muut tilat päättävät sen. Tyhjä päivä on tämä päivä. Päättymispäivälle osuva maksu veloitetaan vielä.",
@@ -313,6 +311,30 @@ var fi = Messages{
 		return "Muutosta ei tehty."
 	},
 	NoDoorUnlock: "Ovi ei aukea näillä tunnisteilla: jäsenellä ei ole tänään oikeutta door.unlock. Hallitus myöntää sen erikseen.",
+
+	Summary:             "Yhteenveto",
+	Actions:             "Toiminnot",
+	Overview:            "Yleiskatsaus",
+	MoneyGroup:          "Talous",
+	MembershipGroup:     "Jäsenyys",
+	RecordPaymentByHand: "Kirjaa maksu käsin",
+	GrantCapability:     "Myönnä oikeus",
+	Cancel:              "Peruuta",
+	OpenInvoices:        "Avoimet laskut",
+	AllEntries:          func(n int) string { return "Kaikki " + strconv.Itoa(n) + " tapahtumaa" },
+	DoorSummary: func(active int, opens bool) string {
+		switch {
+		case active == 0 && opens:
+			return "Oikeus door.unlock, ei tunnisteita"
+		case active == 0:
+			return "Ei tunnisteita"
+		case opens && active == 1:
+			return "Ovi aukeaa yhdellä tunnisteella"
+		case opens:
+			return "Ovi aukeaa " + strconv.Itoa(active) + " tunnisteella"
+		}
+		return "Ovi ei aukea: ei oikeutta door.unlock"
+	},
 }
 
 var en = Messages{
@@ -352,7 +374,6 @@ var en = Messages{
 	ChargedTo:    "Charged to",
 
 	AllMembers:      "All members",
-	Joined:          func(on string) string { return "joined " + on },
 	OldReference:    func(ref string) string { return "old reference " + ref },
 	ChargedTotal:    "Charged in total",
 	PaidTotal:       "Paid in total",
@@ -516,7 +537,6 @@ var en = Messages{
 	MonthlyFee:         "Monthly fee",
 	FeeStartsOn:        "Fee starts on",
 	Save:               "Save",
-	Manage:             "Manage",
 	EditDetails:        "Edit details",
 	ChangeStatus:       "Change status",
 	StatusHelp:         "Becoming a member starts a membership on the day; the other statuses end it. An empty date is today. A charge falling on the last day is still charged.",
@@ -622,4 +642,28 @@ var en = Messages{
 		return "Nothing was changed."
 	},
 	NoDoorUnlock: "These credentials do not open the door: the member does not have door.unlock today. The board grants it separately.",
+
+	Summary:             "Summary",
+	Actions:             "Actions",
+	Overview:            "Overview",
+	MoneyGroup:          "Money",
+	MembershipGroup:     "Membership",
+	RecordPaymentByHand: "Record a payment by hand",
+	GrantCapability:     "Grant a capability",
+	Cancel:              "Cancel",
+	OpenInvoices:        "Open invoices",
+	AllEntries:          func(n int) string { return "All " + strconv.Itoa(n) + " entries" },
+	DoorSummary: func(active int, opens bool) string {
+		switch {
+		case active == 0 && opens:
+			return "Has door.unlock, no credentials"
+		case active == 0:
+			return "No credentials"
+		case opens && active == 1:
+			return "Opens the door with one credential"
+		case opens:
+			return "Opens the door with " + strconv.Itoa(active) + " credentials"
+		}
+		return "Cannot open the door: no door.unlock"
+	},
 }

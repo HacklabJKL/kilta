@@ -22,6 +22,19 @@ type DoorAccessView struct {
 	Error string
 	// Has an active credential but not door.unlock today, so cannot get in.
 	Locked bool
+	// Has door.unlock today.
+	Opens bool
+}
+
+// ActiveCredentials is how many of the member's credentials are in use.
+func (d DoorAccessView) ActiveCredentials() int {
+	n := 0
+	for _, c := range d.Credentials {
+		if c.Active {
+			n++
+		}
+	}
+	return n
 }
 
 // CredentialLine is one of the member's credentials.
@@ -72,13 +85,6 @@ templ DoorAccess(d DoorAccessView) {
 					border: 1px solid var(--rule); background: var(--card); color: var(--ink);
 				}
 				button { cursor: pointer; }
-				.add {
-					display: grid; gap: 0.6rem; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
-					align-items: end; margin: 0.75rem 0 0; padding: 1rem; background: var(--card);
-					border: 1px solid var(--rule); border-radius: 5px;
-				}
-				.add label { display: grid; gap: 0.2rem; font-size: 0.8rem; color: var(--soft); }
-				.add .wide { grid-column: 1 / -1; }
 				.warning {
 					padding: 0.6rem 0.9rem; border: 1px solid var(--rule); border-left: 4px solid var(--debt);
 					border-radius: 5px; background: var(--card);
@@ -139,27 +145,6 @@ templ DoorAccess(d DoorAccessView) {
 				</table>
 			</div>
 		}
-		if d.Edit {
-			<form class="add" method="post" action={ d.path("/credentials") }>
-				<label>
-					{ i18n.T(ctx).Kind }
-					<select name="kind">
-						for _, k := range access.Kinds {
-							<option value={ k }>{ i18n.T(ctx).CredentialKind(k) }</option>
-						}
-					</select>
-				</label>
-				<label>
-					{ i18n.T(ctx).CredentialLabel }
-					<input name="label" autocomplete="off"/>
-				</label>
-				<label class="wide">
-					{ i18n.T(ctx).CredentialValue }
-					<textarea name="value" rows="2" required autocomplete="off" spellcheck="false"></textarea>
-				</label>
-				<div><button type="submit">{ i18n.T(ctx).AddCredential }</button></div>
-			</form>
-		}
 		<h3>{ i18n.T(ctx).Capabilities }</h3>
 		if len(d.Capabilities) == 0 {
 			<div class="empty">{ i18n.T(ctx).NoCapabilities }</div>
@@ -202,18 +187,43 @@ templ DoorAccess(d DoorAccessView) {
 				</table>
 			</div>
 		}
-		if d.Edit {
-			<form class="add" method="post" action={ d.path("/capabilities") }>
-				<label>
-					{ i18n.T(ctx).Capability }
-					<input name="capability" value={ access.DoorUnlock } required autocomplete="off" spellcheck="false"/>
-				</label>
-				<label>
-					{ i18n.T(ctx).GrantedOn }
-					<input type="date" name="on" value={ string(d.Today) } required/>
-				</label>
-				<div><button type="submit">{ i18n.T(ctx).Grant }</button></div>
-			</form>
-		}
 	</section>
+}
+
+// credentialForm and capabilityForm are the board's door access forms, shown
+// one at a time at the top of the member's page like the other forms.
+templ credentialForm(d DoorAccessView) {
+	<form method="post" action={ d.path("/credentials") }>
+		<label>
+			{ i18n.T(ctx).Kind }
+			<select name="kind">
+				for _, k := range access.Kinds {
+					<option value={ k }>{ i18n.T(ctx).CredentialKind(k) }</option>
+				}
+			</select>
+		</label>
+		<label>
+			{ i18n.T(ctx).CredentialLabel }
+			<input name="label" autocomplete="off"/>
+		</label>
+		<label class="wide">
+			{ i18n.T(ctx).CredentialValue }
+			<textarea name="value" rows="2" required autocomplete="off" spellcheck="false"></textarea>
+		</label>
+		@formActions(i18n.T(ctx).AddCredential, MemberPath(d.MemberID))
+	</form>
+}
+
+templ capabilityForm(d DoorAccessView) {
+	<form method="post" action={ d.path("/capabilities") }>
+		<label>
+			{ i18n.T(ctx).Capability }
+			<input name="capability" value={ access.DoorUnlock } required autocomplete="off" spellcheck="false"/>
+		</label>
+		<label>
+			{ i18n.T(ctx).GrantedOn }
+			<input type="date" name="on" value={ string(d.Today) } required/>
+		</label>
+		@formActions(i18n.T(ctx).Grant, MemberPath(d.MemberID))
+	</form>
 }
