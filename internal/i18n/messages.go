@@ -43,7 +43,6 @@ var fi = Messages{
 	ChargedTo:    "Laskutettu asti",
 
 	AllMembers:      "Kaikki jäsenet",
-	Joined:          func(on string) string { return "liittynyt " + on },
 	OldReference:    func(ref string) string { return "vanha viite " + ref },
 	ChargedTotal:    "Laskutettu yhteensä",
 	PaidTotal:       "Maksettu yhteensä",
@@ -207,7 +206,6 @@ var fi = Messages{
 	MonthlyFee:         "Jäsenmaksu kuukaudessa",
 	FeeStartsOn:        "Maksu alkaen",
 	Save:               "Tallenna",
-	Manage:             "Hallinta",
 	EditDetails:        "Muokkaa tietoja",
 	ChangeStatus:       "Muuta tilaa",
 	StatusHelp:         "Jäsen-tila aloittaa jäsenyyden annettuna päivänä, muut tilat päättävät sen. Tyhjä päivä on tämä päivä. Päättymispäivälle osuva maksu veloitetaan vielä.",
@@ -376,7 +374,6 @@ var en = Messages{
 	ChargedTo:    "Charged to",
 
 	AllMembers:      "All members",
-	Joined:          func(on string) string { return "joined " + on },
 	OldReference:    func(ref string) string { return "old reference " + ref },
 	ChargedTotal:    "Charged in total",
 	PaidTotal:       "Paid in total",
@@ -540,7 +537,6 @@ var en = Messages{
 	MonthlyFee:         "Monthly fee",
 	FeeStartsOn:        "Fee starts on",
 	Save:               "Save",
-	Manage:             "Manage",
 	EditDetails:        "Edit details",
 	ChangeStatus:       "Change status",
 	StatusHelp:         "Becoming a member starts a membership on the day; the other statuses end it. An empty date is today. A charge falling on the last day is still charged.",
