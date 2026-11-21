@@ -73,7 +73,6 @@ type Messages struct {
 
 	// Member page
 	AllMembers      string
-	Joined          func(on string) string
 	OldReference    func(ref string) string
 	Ledger          string
 	NoLedgerEntries string
@@ -110,7 +109,6 @@ type Messages struct {
 	MonthlyFee         string
 	FeeStartsOn        string
 	Save               string
-	Manage             string
 	EditDetails        string
 	ChangeStatus       string
 	StatusHelp         string
