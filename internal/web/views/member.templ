@@ -87,8 +87,8 @@ func (m MemberView) path(rest string) string { return MemberPath(m.ID) + rest }
 
 func (m MemberView) doURL(do string) string { return m.path("?do=" + do) }
 
-// current marks the link to the page someone is on.
-func current(on bool) templ.Attributes {
+// currentIf marks the link to the page someone is on, when on is true.
+func currentIf(on bool) templ.Attributes {
 	if on {
 		return templ.Attributes{"aria-current": "page"}
 	}
@@ -221,7 +221,7 @@ templ memberSummary(m MemberView) {
 templ memberNav(m MemberView) {
 	<nav class="card" aria-label={ i18n.T(ctx).Actions }>
 		<ul>
-			<li><a href={ templ.SafeURL(m.path("")) } { current(m.Page == PageOverview && m.Do == "")... }>{ i18n.T(ctx).Overview }</a></li>
+			<li><a href={ templ.SafeURL(m.path("")) } { currentIf(m.Page == PageOverview && m.Do == "")... }>{ i18n.T(ctx).Overview }</a></li>
 		</ul>
 		if b := m.Board; b != nil {
 			<h3>{ i18n.T(ctx).MoneyGroup }</h3>
@@ -239,7 +239,7 @@ templ memberNav(m MemberView) {
 				@doLink(m, DoFee, i18n.T(ctx).ChangeFee)
 				@doLink(m, DoDetails, i18n.T(ctx).EditDetails)
 				<li>
-					<a href={ templ.SafeURL(m.path("/history")) } { current(m.Page == PageHistory)... }>
+					<a href={ templ.SafeURL(m.path("/history")) } { currentIf(m.Page == PageHistory)... }>
 						{ i18n.T(ctx).History } <span class="count">{ strconv.Itoa(len(b.History)) }</span>
 					</a>
 				</li>
@@ -258,12 +258,12 @@ templ memberNav(m MemberView) {
 }
 
 templ doLink(m MemberView, do, label string) {
-	<li><a href={ templ.SafeURL(m.doURL(do)) } { current(m.Do == do)... }>{ label }</a></li>
+	<li><a href={ templ.SafeURL(m.doURL(do)) } { currentIf(m.Do == do)... }>{ label }</a></li>
 }
 
 templ ledgerLink(m MemberView) {
 	<li>
-		<a href={ templ.SafeURL(m.path("/ledger")) } { current(m.Page == PageLedger)... }>
+		<a href={ templ.SafeURL(m.path("/ledger")) } { currentIf(m.Page == PageLedger)... }>
 			{ i18n.T(ctx).Ledger } <span class="count">{ strconv.Itoa(len(m.Ledger)) }</span>
 		</a>
 	</li>

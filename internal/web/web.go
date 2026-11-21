@@ -41,6 +41,8 @@ func Register(mux *http.ServeMux, a *auth.Auth) {
 	mux.HandleFunc("POST /lang", setLanguage)
 	registerBoard(mux)
 	registerAccess(mux)
+	registerImport(mux)
+	registerFinance(mux)
 
 	a.Pages = auth.Pages{
 		Expired: func(w http.ResponseWriter, r *http.Request) {
@@ -334,7 +336,7 @@ func render(w http.ResponseWriter, r *http.Request, c templ.Component) {
 		}
 	}
 	h.Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action "+formAction)
-	if err := c.Render(r.Context(), w); err != nil {
+	if err := c.Render(views.WithPath(r.Context(), r.URL.Path), w); err != nil {
 		slog.ErrorContext(r.Context(), "rendering a page", "path", r.URL.Path, "err", err)
 	}
 }
