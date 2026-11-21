@@ -38,9 +38,8 @@ type FinanceMessages struct {
 	OffBy                func(amount string) string
 	BadBalance           string
 
-	CreditFromIs    func(day string) string
-	CreditFromUnset string
-	BusinessIDIs    func(id string) string
+	CreditFromIs func(day string) string
+	BusinessIDIs func(id string) string
 
 	AllYears       string
 	AllCategories  string
@@ -105,10 +104,9 @@ var fiFinance = FinanceMessages{
 	BadBalance:           "Anna päivä ja summa, esimerkiksi 1234,56.",
 
 	CreditFromIs: func(day string) string {
-		return "Pankin ja maksunvälittäjien maksut hyvitetään jäsenille " + day + " alkaen."
+		return "Pankin ja maksunvälittäjien maksut hyvitetään jäsenille " + day + " alkaen: alkusaldot sisältävät aiemmat."
 	},
-	CreditFromUnset: "Pankkitietoja ei ole vielä tuotu, joten päivää, josta alkaen maksut hyvitetään jäsenille, ei ole valittu.",
-	BusinessIDIs:    func(id string) string { return "Y-tunnus " + id },
+	BusinessIDIs: func(id string) string { return "Y-tunnus " + id },
 
 	AllYears:       "Kaikki vuodet",
 	AllCategories:  "Kaikki luokat",
@@ -158,9 +156,10 @@ var enFinance = FinanceMessages{
 	OffBy:                func(amount string) string { return "off by " + amount },
 	BadBalance:           "Give a day and an amount like 1234.56.",
 
-	CreditFromIs:    func(day string) string { return "Bank and payment provider payments credit members from " + day + "." },
-	CreditFromUnset: "No bank data has been imported, so the day from which payments credit members has not been chosen.",
-	BusinessIDIs:    func(id string) string { return "Business ID " + id },
+	CreditFromIs: func(day string) string {
+		return "Bank and payment provider payments credit members from " + day + ": the opening balances count the ones before."
+	},
+	BusinessIDIs: func(id string) string { return "Business ID " + id },
 
 	AllYears:       "All years",
 	AllCategories:  "All categories",

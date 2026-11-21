@@ -72,7 +72,8 @@ type Plan struct {
 	// What was read: a bank statement, or else a provider's report.
 	Statement bank.Statement          `json:"-"`
 	Provider  *bank.ProviderStatement `json:"-"`
-	// The day members are credited from, stored or proposed; nil if neither.
+	// The day members are credited from: stored, proposed or automatic; nil
+	// when every payment credits.
 	CreditFrom *date.Date `json:"creditFrom,omitempty"`
 	Blockers   []Issue    `json:"blockers"`
 	Warnings   []Issue    `json:"warnings"`
@@ -113,7 +114,7 @@ func PlanStatement(ctx context.Context, q *labdb.Queries, name, format string, s
 
 	inFile := map[string]bool{}
 	newCategories := map[string]bool{}
-	before := 0
+	early := 0
 	for _, t := range st.Transactions {
 		inFile[t.SourceID] = true
 		stored, err := q.BankTransactionBySource(ctx, labdb.BankTransactionBySourceParams{Source: st.Source, SourceID: t.SourceID})
@@ -145,8 +146,8 @@ func PlanStatement(ctx context.Context, q *labdb.Queries, name, format string, s
 		if t.Amount <= 0 {
 			continue
 		}
-		if p.CreditFrom == nil || t.BookedOn < *p.CreditFrom {
-			before++
+		if before(p.CreditFrom, t.BookedOn) {
+			early++
 			continue
 		}
 		posting, err := postingOf(ctx, q, st.Source, t)
@@ -159,8 +160,8 @@ func PlanStatement(ctx context.Context, q *labdb.Queries, name, format string, s
 		p.NewCategories = append(p.NewCategories, c)
 	}
 	slices.Sort(p.NewCategories)
-	if before > 0 && p.CreditFrom != nil {
-		p.Warnings = append(p.Warnings, Issue{Code: BeforeCreditFrom, N: before, Date: *p.CreditFrom})
+	if early > 0 {
+		p.Warnings = append(p.Warnings, Issue{Code: BeforeCreditFrom, N: early, Date: *p.CreditFrom})
 	}
 
 	if st.From != "" {
@@ -180,14 +181,19 @@ func PlanStatement(ctx context.Context, q *labdb.Queries, name, format string, s
 	return p, nil
 }
 
-// planCreditFrom picks the day members are credited from: the lab's, or the
-// one proposed, checked against what was brought over from the register.
+// planCreditFrom picks the day members are credited from: the lab's, the
+// one proposed, checked against the opening balances, or else the automatic
+// one.
 func planCreditFrom(ctx context.Context, q *labdb.Queries, s Setting, proposed *date.Date, into **date.Date, blockers *[]Issue) error {
 	switch {
 	case s.CreditFrom != nil:
 		*into = s.CreditFrom
 	case proposed == nil:
-		*blockers = append(*blockers, Issue{Code: NoCreditFrom})
+		auto, err := AutoCreditFrom(ctx, q)
+		if err != nil {
+			return err
+		}
+		*into = auto
 	default:
 		issue, err := CheckCreditFrom(ctx, q, *proposed)
 		if err != nil {
@@ -201,6 +207,10 @@ func planCreditFrom(ctx context.Context, q *labdb.Queries, s Setting, proposed *
 	}
 	return nil
 }
+
+// before reports whether a payment on a day comes before the day members are
+// credited from, nil being no such day.
+func before(from *date.Date, on date.Date) bool { return from != nil && on < *from }
 
 func categoryName(ctx context.Context, q *labdb.Queries, id sql.NullInt64) (string, error) {
 	if !id.Valid {
@@ -273,8 +283,10 @@ func ImportStatement(ctx context.Context, db *sql.DB, name, format string, st ba
 	if !p.Importable() {
 		return Outcome{}, fmt.Errorf("%s cannot be imported: %s", name, p.Blockers[0].Code)
 	}
-	if err := SetCreditFrom(ctx, q, *p.CreditFrom, by); err != nil {
-		return Outcome{}, err
+	if p.CreditFrom != nil {
+		if err := SetCreditFrom(ctx, q, *p.CreditFrom, by); err != nil {
+			return Outcome{}, err
+		}
 	}
 	if st.BusinessID != "" {
 		if err := q.BankPinBusinessID(ctx, optional(st.BusinessID)); err != nil {
@@ -316,7 +328,7 @@ func ImportStatement(ctx context.Context, db *sql.DB, name, format string, st ba
 			}
 		}
 
-		if t.Amount <= 0 || t.BookedOn < *p.CreditFrom {
+		if t.Amount <= 0 || before(p.CreditFrom, t.BookedOn) {
 			continue
 		}
 		posting, err := postingOf(ctx, q, st.Source, t)

@@ -7,12 +7,14 @@
 //
 // Bank data credits members: a payment carrying a member's reference is that
 // member's payment, through labdb's payment posting, as one of Kilta's own
-// would be. That makes one rule essential. Members brought over from the old
-// register came with an opening balance that already counts every payment up
-// to the day they were brought over. So each lab has a day from which bank
-// payments credit members (Setting.CreditFrom): it must come after every
-// entry brought over from the register, and it is set once and never moved.
-// Rows before it are stored for the finance view and never posted.
+// would be. That makes one rule essential. An opening balance (an entry with
+// source RegistrySource) already counts every payment up to its day, so a
+// payment on or before it must never be credited again. So a lab may have a
+// day from which bank payments credit members (Setting.CreditFrom): it comes
+// after every opening balance, and once set it never moves. Nobody has to
+// choose it: the first import after an opening balance sets it to the day
+// after the latest one, and a lab with none credits every payment. Rows
+// before it are stored for the finance view and never posted.
 package finance
 
 import (
@@ -25,15 +27,17 @@ import (
 	"github.com/HacklabJKL/kilta/internal/db/labdb"
 )
 
-// RegistrySource marks the entries brought over from the old register.
+// RegistrySource marks opening balances (PostOpeningBalance): entries that
+// already count every fee and payment up to their day. Nothing else may post
+// with it.
 const RegistrySource = "registry"
 
 // Setting is how the lab's bank data is imported.
 type Setting struct {
 	// The Business ID whose account this is; "" until a statement names it.
 	BusinessID string
-	// Bank payments on or after this day credit members; nil until it is
-	// set.
+	// Bank payments on or after this day credit members; nil until an
+	// import after an opening balance sets it.
 	CreditFrom *date.Date
 	SetBy      string
 }
@@ -59,10 +63,8 @@ const (
 	// The statement is for another Business ID than the lab's. Text: the
 	// lab's.
 	OtherBusiness IssueCode = "other-business"
-	// No day to credit members from has been set, or given.
-	NoCreditFrom IssueCode = "no-credit-from"
-	// The day given is not after the last entry brought over from the
-	// register. Date: that entry's day.
+	// The day given is not after the latest opening balance. Date: that
+	// balance's day.
 	CreditFromTooEarly IssueCode = "credit-from-too-early"
 	// The file itself has problems; they are listed with it. N.
 	FileProblems IssueCode = "file-problems"
@@ -86,8 +88,7 @@ type Issue struct {
 }
 
 // CheckCreditFrom refuses a day to credit members from that is not after
-// every entry brought over from the old register. It returns the blocking
-// issue, or nil.
+// every opening balance. It returns the blocking issue, or nil.
 func CheckCreditFrom(ctx context.Context, q *labdb.Queries, from date.Date) (*Issue, error) {
 	last, err := q.BankLastRegistryEntry(ctx)
 	if err != nil {
@@ -99,14 +100,16 @@ func CheckCreditFrom(ctx context.Context, q *labdb.Queries, from date.Date) (*Is
 	return nil, nil
 }
 
-// SuggestCreditFrom is the day after the last entry brought over from the
-// old register, or today if there are none.
-func SuggestCreditFrom(ctx context.Context, q *labdb.Queries, today date.Date) (date.Date, error) {
+// AutoCreditFrom is the day members are credited from when nobody gave
+// one: the day after the latest opening balance, or nil, every payment, if
+// there are none.
+func AutoCreditFrom(ctx context.Context, q *labdb.Queries) (*date.Date, error) {
 	last, err := q.BankLastRegistryEntry(ctx)
 	if err != nil || last == nil {
-		return today, err
+		return nil, err
 	}
-	return date.DaysAfter(*last, 1), nil
+	d := date.DaysAfter(*last, 1)
+	return &d, nil
 }
 
 // SetCreditFrom sets the day members are credited from, once. Setting it
@@ -125,7 +128,7 @@ func SetCreditFrom(ctx context.Context, q *labdb.Queries, from date.Date, by str
 	if issue, err := CheckCreditFrom(ctx, q, from); err != nil {
 		return err
 	} else if issue != nil {
-		return fmt.Errorf("bank data cannot credit members from %s: an entry from the old register is dated %s", from, issue.Date)
+		return fmt.Errorf("bank data cannot credit members from %s: an opening balance is dated %s", from, issue.Date)
 	}
 	return q.BankSetCreditFrom(ctx, labdb.BankSetCreditFromParams{CreditFromDate: &from, SetBy: optional(by)})
 }

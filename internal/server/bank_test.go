@@ -3,11 +3,10 @@ package server_test
 import (
 	"bytes"
 	"encoding/json"
-	"html"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
-	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -31,21 +30,6 @@ func sendMultipart(h http.Handler, path string, fields map[string]string, files 
 	return send(h, "POST", jkl, path, body.String(), "Content-Type", mw.FormDataContentType(), "Sec-Fetch-Site", "same-origin")
 }
 
-var hiddenRE = regexp.MustCompile(`<input type="(?:hidden|checkbox)" name="([^"]+)" value="([^"]*)"( checked)?`)
-
-// formFields is what the browser would send back from a page: its hidden
-// fields and its ticked checkboxes.
-func formFields(page string) map[string]string {
-	out := map[string]string{}
-	for _, m := range hiddenRE.FindAllStringSubmatch(page, -1) {
-		if strings.Contains(m[0], `type="checkbox"`) && m[3] == "" {
-			continue
-		}
-		out[m[1]] = html.UnescapeString(m[2])
-	}
-	return out
-}
-
 func bankJournal(extra ...holvitest.Row) []byte {
 	rows := append([]holvitest.Row{
 		{Booked: "05/02/2026", Type: "income", Category: "Jäsenmaksutulot", Payee: "Testi Jyväskyläläinen", Description: reference.ForMember(1), Total: "20"},
@@ -58,34 +42,40 @@ func bankJournal(extra ...holvitest.Row) []byte {
 
 func TestTheBoardImportsABankStatementOnTheImportPage(t *testing.T) {
 	h := setup(t, true)
-	if page := get(h, jkl, "/import"); page.Code != 200 || !strings.Contains(page.Body.String(), `name="credit_from"`) {
+	page := get(h, jkl, "/import")
+	if page.Code != 200 || !strings.Contains(page.Body.String(), `name="files"`) || strings.Contains(page.Body.String(), "credit_from") {
 		t.Fatalf("import page: %d", page.Code)
 	}
 
-	rec := sendMultipart(h, "/import/review", map[string]string{"credit_from": "2026-01-01"},
-		map[string][]byte{"journal.xlsx": bankJournal(), "notes.txt": []byte("hello")})
+	// One step: what Kilta can import is imported, and the page says what
+	// needs attention: the unmatched payments and the file it cannot read.
+	rec := sendMultipart(h, "/import", nil, map[string][]byte{"journal.xlsx": bankJournal(), "notes.txt": []byte("hello")})
 	expect(t, rec, 200)
-	page := rec.Body.String()
-	for _, want := range []string{`name="pick_0" value="1" checked`, `name="credit_from" value="2026-01-01"`,
-		"Y-tunnus " + holvitest.BusinessID, "jäsenille viitteellä", "notes.txt"} {
-		if !strings.Contains(page, want) {
-			t.Errorf("the review does not say %q", want)
+	body := rec.Body.String()
+	for _, want := range []string{"Vaatii huomiota", "2 maksua (35,00 €) ilman tunnettua viitettä", `href="/finance/suspense"`,
+		"notes.txt jäi tuomatta", "Tiedosto tuotu", "4 uutta tapahtumaa tallennettu", "1 maksu hyvitetty jäsenille · 20,00 €",
+		"journal.xlsx · Holvi · 1.1.2026–31.3.2026"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the page does not say %q", want)
 		}
-	}
-
-	rec = sendMultipart(h, "/import/apply", formFields(page), nil)
-	expect(t, rec, 200)
-	if !strings.Contains(rec.Body.String(), "4 uutta tapahtumaa, 0 uudelleen luokiteltu, 3 maksua kirjattu, joista 2 kohdistamatta") {
-		t.Errorf("result:\n%s", rec.Body)
 	}
 	// Member 1 was charged 20 for February and March at setup and paid 20.
 	if m := decode[memberJSON](t, get(h, jkl, "/api/members/1")); m.BalanceCents != -2000 {
 		t.Errorf("member 1 balance %d", m.BalanceCents)
 	}
 
-	// The day is set now: the page says so instead of asking.
-	if page := get(h, jkl, "/import").Body.String(); strings.Contains(page, `type="date" name="credit_from"`) || !strings.Contains(page, "alkaen") {
-		t.Error("the import page still asks for the day")
+	// Again: nothing new, and nothing to attend to.
+	rec = sendMultipart(h, "/import", nil, map[string][]byte{"journal.xlsx": bankJournal()})
+	expect(t, rec, 200)
+	if body := rec.Body.String(); !strings.Contains(body, "Ei mitään uutta") || strings.Contains(body, "Vaatii huomiota") {
+		t.Errorf("a second import:\n%s", body)
+	}
+	if m := decode[memberJSON](t, get(h, jkl, "/api/members/1")); m.BalanceCents != -2000 {
+		t.Errorf("member 1 balance after a second import %d", m.BalanceCents)
+	}
+
+	if rec := sendMultipart(h, "/import", nil, nil); rec.Code != 422 || !strings.Contains(rec.Body.String(), "Valitse 1–12 tiedostoa") {
+		t.Errorf("no files: %d", rec.Code)
 	}
 }
 
@@ -119,15 +109,12 @@ func TestAScriptImportsAStatementThroughTheAPI(t *testing.T) {
 		return send(h, "POST", jkl, "/api/bank/statements"+query, string(body), "Content-Type", "application/octet-stream")
 	}
 
-	// Without the day, a review says why it cannot be imported, and an
-	// import is refused.
+	// A review writes nothing.
 	rec := post("?name=j.xlsx", bankJournal())
 	expect(t, rec, 200)
-	if s := decode[statementJSON](t, rec); s.Importable || len(s.Plan.Blockers) != 1 || s.Plan.Blockers[0].Code != "no-credit-from" ||
-		s.Statement.Format != "holvi-journal" || s.Statement.Transactions != 4 {
+	if s := decode[statementJSON](t, rec); !s.Importable || s.Outcome != nil || s.Statement.Format != "holvi-journal" || s.Statement.Transactions != 4 {
 		t.Errorf("review %+v", s)
 	}
-	expect(t, post("?apply=true", bankJournal()), 422)
 
 	rec = post("?apply=true&creditFrom=2026-01-01", bankJournal())
 	expect(t, rec, 200)
@@ -197,4 +184,37 @@ func TestAnEpassiExportGoesThroughTheSameEndpoint(t *testing.T) {
 	if m := decode[memberJSON](t, get(h, jkl, "/api/members/1")); m.BalanceCents != -2000 {
 		t.Errorf("member 1 balance %d", m.BalanceCents)
 	}
+}
+
+// An opening balance counts everything up to its day, so it must come first
+// on the member's account, and bank imports credit only what comes after it.
+func TestAnOpeningBalanceComesFirstAndBankDataAfterIt(t *testing.T) {
+	h := setup(t, true)
+	post := func(path, body string) *httptest.ResponseRecorder { return send(h, "POST", jkl, path, body) }
+
+	// Member 1 was charged on 1 February: an opening balance after that
+	// would count the fee again.
+	expect(t, post("/api/members/1/opening-balance", `{"date":"2026-02-15","balanceCents":-1500}`), 409)
+	expect(t, post("/api/members/1/opening-balance", `{"date":"2026-01-31","balanceCents":0}`), 422)
+	expect(t, post("/api/members/1/opening-balance", `{"date":"2026-01-31","balanceCents":-1500}`), 201)
+	expect(t, post("/api/members/1/opening-balance", `{"date":"2026-01-31","balanceCents":-1500}`), 409)
+	expect(t, post("/api/members/1/entries", `{"kind":"adjustment","amountCents":100,"description":"x","source":"registry","sourceId":"y"}`), 422)
+	if m := decode[memberJSON](t, get(h, jkl, "/api/members/1")); m.BalanceCents != -5500 {
+		t.Errorf("member 1 balance %d", m.BalanceCents)
+	}
+
+	// The January payment is in the opening balance: stored, not credited.
+	jan := holvitest.Row{Booked: "20/01/2026", Type: "income", Payee: "Testi Jyväskyläläinen", Description: reference.ForMember(1), Total: "20"}
+	rec := sendMultipart(h, "/import", nil, map[string][]byte{"journal.xlsx": bankJournal(jan)})
+	expect(t, rec, 200)
+	if !strings.Contains(rec.Body.String(), "1 maksu ennen 1.2.2026 tallennettiin") {
+		t.Errorf("the page does not say the January payment was not credited:\n%s", rec.Body)
+	}
+	if m := decode[memberJSON](t, get(h, jkl, "/api/members/1")); m.BalanceCents != -3500 {
+		t.Errorf("member 1 balance after the import %d", m.BalanceCents)
+	}
+
+	// Bank payments credit members from 1 February now.
+	created := decode[memberJSON](t, post("/api/members", `{"lastName":"Myöhäinen"}`))
+	expect(t, post("/api/members/"+strconv.FormatInt(created.ID, 10)+"/opening-balance", `{"date":"2026-02-10","balanceCents":-1000}`), 409)
 }

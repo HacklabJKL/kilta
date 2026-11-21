@@ -109,9 +109,6 @@ func TestAStatementCreditsMembersFromTheDaySet(t *testing.T) {
 	conn, q := open(t)
 	st := journal(t, rows, holvitest.Options{})
 
-	if p := plan(t, q, st, nil); p.Importable() || p.Blockers[0].Code != finance.NoCreditFrom {
-		t.Fatalf("a statement can be imported without the day to credit from: %+v", p.Blockers)
-	}
 	p := plan(t, q, st, day("2025-01-01"))
 	if !p.Importable() {
 		t.Fatalf("%+v", p.Blockers)
@@ -159,6 +156,28 @@ func TestAStatementCreditsMembersFromTheDaySet(t *testing.T) {
 	}
 }
 
+// With no opening balances there is nothing to choose: every payment
+// credits, and no day is set, so an older statement imported later credits
+// too.
+func TestWithoutOpeningBalancesEveryPaymentCredits(t *testing.T) {
+	conn, q := open(t)
+	st := journal(t, rows, holvitest.Options{})
+	p := plan(t, q, st, nil)
+	if !p.Importable() || p.CreditFrom != nil || len(p.Warnings) != 0 || p.Payments[finance.ToMember].N != 1 || p.Payments[finance.ToSuspense].N != 2 {
+		t.Fatalf("plan %+v", p)
+	}
+	out, err := importIt(conn, st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Added != 5 || out.Payments.Posted() != 3 {
+		t.Errorf("outcome %+v", out)
+	}
+	if s, _ := finance.LoadSetting(ctx, q); s.CreditFrom != nil {
+		t.Errorf("a day was set: %s", *s.CreditFrom)
+	}
+}
+
 func TestAReimportFollowsTheBanksCategoriesAndReportsWhatIsMissing(t *testing.T) {
 	conn, q := open(t)
 	if _, err := importIt(conn, journal(t, rows, holvitest.Options{}), day("2025-01-01")); err != nil {
@@ -201,14 +220,11 @@ func TestAStatementForAnotherBusinessIsRefused(t *testing.T) {
 	}
 }
 
-// openingBalance posts what the old register's migration script posts: one
-// adjustment per member, dated the day they were brought over.
+// openingBalance posts member 1's opening balance, dated the day it counts
+// payments up to.
 func openingBalance(t *testing.T, q *labdb.Queries, on date.Date) {
 	t.Helper()
-	if _, _, err := labdb.PostAdjustment(ctx, q, 1, labdb.Adjustment{
-		Date: on, Amount: 2000, Description: "Saldo vanhasta jäsenrekisteristä",
-		Source: finance.RegistrySource, SourceID: "1/opening", CreatedBy: "script",
-	}); err != nil {
+	if _, err := finance.PostOpeningBalance(ctx, q, finance.OpeningBalance{MemberID: 1, On: on, Balance: 2000, By: "script", Language: "fi"}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -219,15 +235,19 @@ func openingBalance(t *testing.T, q *labdb.Queries, on date.Date) {
 func TestBankDataStartsAfterTheOpeningBalances(t *testing.T) {
 	conn, q := open(t)
 	openingBalance(t, q, "2025-01-02")
-	if d, _ := finance.SuggestCreditFrom(ctx, q, "2026-11-18"); d != "2025-01-03" {
-		t.Errorf("suggested %s", d)
-	}
 	st := journal(t, rows, holvitest.Options{})
 	if p := plan(t, q, st, day("2025-01-02")); p.Importable() || p.Blockers[0].Code != finance.CreditFromTooEarly || p.Blockers[0].Date != "2025-01-02" {
 		t.Fatalf("%+v", p.Blockers)
 	}
-	if _, err := importIt(conn, st, day("2025-01-03")); err != nil {
+	// Nobody gives a day: it is the day after the opening balance.
+	if p := plan(t, q, st, nil); !p.Importable() || p.CreditFrom == nil || *p.CreditFrom != "2025-01-03" {
+		t.Fatalf("automatic day: %+v", p)
+	}
+	if _, err := importIt(conn, st, nil); err != nil {
 		t.Fatal(err)
+	}
+	if s, _ := finance.LoadSetting(ctx, q); s.CreditFrom == nil || *s.CreditFrom != "2025-01-03" {
+		t.Errorf("setting %+v", s)
 	}
 	// The journal's payment on 2 January is in the opening balance: stored,
 	// not posted.

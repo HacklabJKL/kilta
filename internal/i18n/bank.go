@@ -18,37 +18,26 @@ import (
 
 // BankMessages is the text of the Import page.
 type BankMessages struct {
-	Import          string // the navigation link and page title
-	ImportIntro     string
-	FormatsHeading  string
-	FormatName      func(id string) string
-	Files           string
-	ReviewButton    string
-	CreditFromLabel string
-	CreditFromHelp  func(suggested string) string
-	CreditFromSet   func(day string) string
-	ReviewTitle     string
-	ReviewIntro     string
-	Tick            string
-	ImportButton    string
-	StartOver       string
-	NotRecognised   string
-	Reason          func(importer.Reason) string
-	BusinessIDIs    func(id string) string
-	Rows            func(total, fresh, known int) string
-	InOut           func(in, out string) string
-	Recategorised   func(n int) string
-	NewCategories   func(names []string) string
-	PaymentsHeading string
-	Posting         func(finance.Posting) string
-	ProviderTotals  func(n int, gross, fee string) string
-	Skipped         func(n int) string
-	MissingRows     string
-	Issue           func(finance.Issue) string
-	Problem         func(bank.Problem) string
-	ResultsTitle    string
-	Done            func(o finance.Outcome) string
-	NothingTicked   string
+	Import        string // the navigation link and page title
+	ImportIntro   string
+	Files         string
+	ImportButton  string
+	Reads         func(formats []string) string
+	TooMuch       func(max int) string
+	Attention     string
+	Unmatched     func(n int, amount string) string
+	MatchThem     string
+	NotImported   func(name string) string
+	Reason        func(importer.Reason) string
+	Issue         func(finance.Issue) string
+	Problem       func(bank.Problem) string
+	MissingFrom   func(name string, n int) string
+	Imported      func(n int) string
+	NothingNew    string
+	Added         func(n int) string
+	Posted        func(p finance.Posting, n int) string
+	Recategorised func(n int) string
+	FileFacts     func(p finance.Plan) string
 
 	// What an import writes into the lab's books, in the lab's language.
 	BankPaymentWord     string
@@ -111,16 +100,14 @@ func bankIssueFI(i finance.Issue) string {
 	switch i.Code {
 	case finance.OtherBusiness:
 		return "Tiedosto on toisen Y-tunnuksen tililtä. Tämän labin tunnus on " + i.Text + "."
-	case finance.NoCreditFrom:
-		return "Valitse ensin päivä, josta alkaen maksut hyvitetään jäsenille."
 	case finance.CreditFromTooEarly:
-		return "Päivän on oltava vanhasta rekisteristä tuotujen saldojen (" + dmy(string(i.Date)) + ") jälkeen."
+		return "Päivän on oltava alkusaldojen (" + dmy(string(i.Date)) + ") jälkeen."
 	case finance.FileProblems:
 		return fmt.Sprintf("Tiedostossa on %d virhettä.", i.N)
 	case finance.Missing:
 		return fmt.Sprintf("%d jo tallennettua tapahtumaa tältä ajalta puuttuu tiedostosta.", i.N)
 	case finance.BeforeCreditFrom:
-		return fmt.Sprintf("%d %s ennen %s tallennetaan vain, eikä niitä hyvitetä jäsenille.", i.N, plural(i.N, "maksu", "maksua"), dmy(string(i.Date)))
+		return fmt.Sprintf("%d %s ennen %s tallennettiin, mutta niitä ei hyvitetty jäsenille: alkusaldot sisältävät ne jo.", i.N, plural(i.N, "maksu", "maksua"), dmy(string(i.Date)))
 	}
 	return string(i.Code)
 }
@@ -129,16 +116,14 @@ func bankIssueEN(i finance.Issue) string {
 	switch i.Code {
 	case finance.OtherBusiness:
 		return "This file is from another Business ID's account. This lab's is " + i.Text + "."
-	case finance.NoCreditFrom:
-		return "First choose the day from which payments credit members."
 	case finance.CreditFromTooEarly:
-		return "The day must come after the balances brought over from the old register (" + dmy(string(i.Date)) + ")."
+		return "The day must come after the opening balances (" + dmy(string(i.Date)) + ")."
 	case finance.FileProblems:
 		return fmt.Sprintf("The file has %d %s.", i.N, plural(i.N, "problem", "problems"))
 	case finance.Missing:
 		return fmt.Sprintf("%d %s already stored for this period %s missing from the file.", i.N, plural(i.N, "transaction", "transactions"), plural(i.N, "is", "are"))
 	case finance.BeforeCreditFrom:
-		return fmt.Sprintf("%d %s before %s %s only stored, not credited to members.", i.N, plural(i.N, "payment", "payments"), dmy(string(i.Date)), plural(i.N, "is", "are"))
+		return fmt.Sprintf("%d %s before %s %s stored but not credited to members: the opening balances already count %s.", i.N, plural(i.N, "payment", "payments"), dmy(string(i.Date)), plural(i.N, "was", "were"), plural(i.N, "it", "them"))
 	}
 	return string(i.Code)
 }
@@ -195,81 +180,99 @@ func bankProblemEN(p bank.Problem) string {
 	return fmt.Sprintf("Row %d: %s %s", p.Row, p.Code, p.Text)
 }
 
+// formatShort is a format's name in a list of files.
+func formatShort(id string) string {
+	switch id {
+	case holvi.Format:
+		return "Holvi"
+	case epassi.Format:
+		return epassi.Name
+	}
+	return id
+}
+
+// fileFacts is a file's format and what it covers: the period, or the
+// number of payments.
+func fileFacts(p finance.Plan, payments func(n int) string) string {
+	out := formatShort(p.Format)
+	switch {
+	case p.Provider != nil:
+		out += " · " + payments(len(p.Provider.Payments))
+	case p.Statement.From != "":
+		out += " · " + dmy(string(p.Statement.From)) + "–" + dmy(string(p.Statement.To))
+	}
+	return out
+}
+
 var fiBank = BankMessages{
-	Import:         "Tuonti",
-	ImportIntro:    "Tuo pankin tiedostot: tapahtumat tallennetaan talousnäkymää varten, ja maksut hyvitetään jäsenille ja laskuille viitteen perusteella. Saman tiedoston tai päällekkäisen ajanjakson voi tuoda uudelleen: mitään ei tallenneta tai kirjata kahdesti.",
-	FormatsHeading: "Tunnetut tiedostot",
-	FormatName: func(id string) string {
-		switch id {
-		case holvi.Format:
-			return "Holvin kirjanpitopäiväkirja (Raportit → Kirjanpitopäiväkirja, .xlsx)"
-		case epassi.Format:
-			return "ePassin raportti palveluntarjoajalle (.xlsx, suomeksi tai ruotsiksi)"
+	Import:       "Tuonti",
+	ImportIntro:  "Valitse pankin tai maksunvälittäjän tiedostot ja tuo ne. Tapahtumat tallennetaan talousnäkymää varten, ja maksut hyvitetään jäsenille ja laskuille viitteen perusteella. Saman tiedoston voi tuoda uudelleen: mitään ei kirjata kahdesti.",
+	Files:        "Tiedostot",
+	ImportButton: "Tuo",
+	Reads: func(formats []string) string {
+		var names []string
+		for _, id := range formats {
+			switch id {
+			case holvi.Format:
+				names = append(names, "Holvin kirjanpitopäiväkirja (Raportit → Kirjanpitopäiväkirja)")
+			case epassi.Format:
+				names = append(names, "ePassin raportti palveluntarjoajalle")
+			default:
+				names = append(names, id)
+			}
 		}
-		return id
+		return "Kilta lukee: " + strings.Join(names, ", ") + "."
 	},
-	Files:           "Tiedostot",
-	ReviewButton:    "Tarkista",
-	CreditFromLabel: "Hyvitä jäsenille maksut alkaen",
-	CreditFromHelp: func(suggested string) string {
-		return "Aiemmat rivit tallennetaan vain talousnäkymää varten. Jos jäsenet tuotiin vanhasta rekisteristä, valitse tuontia seuraava päivä: tuodut saldot sisältävät jo maksut siihen asti. Päivä valitaan kerran, eikä sitä voi myöhemmin muuttaa. Ehdotus: " + suggested + "."
+	TooMuch:   func(max int) string { return fmt.Sprintf("Valitse 1–%d tiedostoa.", max) },
+	Attention: "Vaatii huomiota",
+	Unmatched: func(n int, amount string) string {
+		return fmt.Sprintf("%d %s (%s €) ilman tunnettua viitettä.", n, plural(n, "maksu", "maksua"), amount)
 	},
-	CreditFromSet: func(day string) string { return "Maksut hyvitetään jäsenille " + day + " alkaen." },
-	ReviewTitle:   "Tarkista tuonti",
-	ReviewIntro:   "Mitään ei ole vielä tallennettu. Valitse tuotavat tiedostot.",
-	Tick:          "Tuo tämä tiedosto",
-	ImportButton:  "Tuo valitut",
-	StartOver:     "Aloita alusta",
-	NotRecognised: "Tunnistamattomat tiedostot",
+	MatchThem:   "Kohdista ne",
+	NotImported: func(name string) string { return name + " jäi tuomatta:" },
 	Reason: func(r importer.Reason) string {
 		switch r {
 		case importer.TooLarge:
-			return "liian suuri"
+			return "Tiedosto on liian suuri."
 		case importer.NotText:
-			return "ei tunnettu tiedostomuoto"
+			return "Kilta ei lue tätä tiedostomuotoa."
 		case importer.Empty:
-			return "tyhjä"
+			return "Tiedosto on tyhjä."
 		}
-		return "ei tunnistettu"
+		return "Tiedostoa ei tunnistettu."
 	},
-	BusinessIDIs: func(id string) string { return "Y-tunnus " + id },
-	Rows: func(total, fresh, known int) string {
-		return fmt.Sprintf("%d tapahtumaa: %d uutta, %d jo tallennettu", total, fresh, known)
+	Issue:   bankIssueFI,
+	Problem: bankProblemFI,
+	MissingFrom: func(name string, n int) string {
+		return fmt.Sprintf("%s: %d jo tallennettua %s tältä ajalta puuttuu tiedostosta. Tarkista ne pankista.", name, n, plural(n, "tapahtuma", "tapahtumaa"))
 	},
-	InOut: func(in, out string) string { return "Uusia tuloja " + in + " €, menoja " + out + " €" },
-	Recategorised: func(n int) string {
-		return fmt.Sprintf("Pankki on luokitellut %d %s uudelleen; pankin luokka otetaan.", n, plural(n, "tapahtuman", "tapahtumaa"))
+	Imported: func(n int) string {
+		if n == 1 {
+			return "Tiedosto tuotu"
+		}
+		return fmt.Sprintf("%d tiedostoa tuotu", n)
 	},
-	NewCategories:   func(names []string) string { return "Uudet luokat: " + strings.Join(names, ", ") },
-	PaymentsHeading: "Kirjattavat maksut",
-	Posting: func(p finance.Posting) string {
+	NothingNew: "Ei mitään uutta: kaikki oli jo tuotu.",
+	Added: func(n int) string {
+		return fmt.Sprintf("%d %s tallennettu", n, plural(n, "uusi tapahtuma", "uutta tapahtumaa"))
+	},
+	Posted: func(p finance.Posting, n int) string {
 		switch p {
 		case finance.ToMember:
-			return "jäsenille viitteellä"
+			return fmt.Sprintf("%d %s hyvitetty jäsenille", n, plural(n, "maksu", "maksua"))
 		case finance.ToInvoice:
-			return "laskuille"
-		case finance.ToSuspense:
-			return "kohdistamattomiin"
+			return fmt.Sprintf("%d %s maksettu", n, plural(n, "lasku", "laskua"))
 		case finance.ToProvider:
-			return "maksunvälittäjien tilityksiä"
-		case finance.AlreadyPosted:
-			return "jo kirjattu"
+			return fmt.Sprintf("%d %s", n, plural(n, "maksunvälittäjän tilitys", "maksunvälittäjien tilitystä"))
 		}
-		return string(p)
+		return fmt.Sprintf("%d %s", n, p)
 	},
-	ProviderTotals: func(n int, gross, fee string) string {
-		return fmt.Sprintf("%d %s: brutto %s €, palvelumaksut %s €", n, plural(n, "maksu", "maksua"), gross, fee)
+	Recategorised: func(n int) string {
+		return fmt.Sprintf("Pankki on luokitellut %d %s uudelleen; luokat päivitetty.", n, plural(n, "tapahtuman", "tapahtumaa"))
 	},
-	Skipped:      func(n int) string { return fmt.Sprintf("%d otsikko- tai summariviä ohitettu.", n) },
-	MissingRows:  "Tallennettu, mutta puuttuu tiedostosta:",
-	Issue:        bankIssueFI,
-	Problem:      bankProblemFI,
-	ResultsTitle: "Tuonnin tulos",
-	Done: func(o finance.Outcome) string {
-		return fmt.Sprintf("%d uutta tapahtumaa, %d uudelleen luokiteltu, %d maksua kirjattu, joista %d kohdistamatta.",
-			o.Added, o.Recategorised, o.Payments.Posted(), o.Payments[finance.ToSuspense].N)
+	FileFacts: func(p finance.Plan) string {
+		return fileFacts(p, func(n int) string { return fmt.Sprintf("%d %s", n, plural(n, "maksu", "maksua")) })
 	},
-	NothingTicked: "Yhtään tiedostoa ei valittu.",
 
 	BankPaymentWord:     "Pankkimaksu",
 	ProviderPaymentWord: func(name string) string { return name + "-maksu" },
@@ -277,80 +280,75 @@ var fiBank = BankMessages{
 }
 
 var enBank = BankMessages{
-	Import:         "Import",
-	ImportIntro:    "Import the bank's files: transactions are stored for the finance view, and payments credit members and invoices by their reference. The same file, or an overlapping period, can be imported again: nothing is stored or posted twice.",
-	FormatsHeading: "Files Kilta reads",
-	FormatName: func(id string) string {
-		switch id {
-		case holvi.Format:
-			return "Holvi's accounting journal (Reports → Accounting journal, .xlsx)"
-		case epassi.Format:
-			return "Epassi's export for service providers (.xlsx, Finnish or Swedish)"
+	Import:       "Import",
+	ImportIntro:  "Choose the files from the bank or a payment provider and import them. Transactions are stored for the finance view, and payments credit members and invoices by their reference. The same file can be imported again: nothing is posted twice.",
+	Files:        "Files",
+	ImportButton: "Import",
+	Reads: func(formats []string) string {
+		var names []string
+		for _, id := range formats {
+			switch id {
+			case holvi.Format:
+				names = append(names, "Holvi's accounting journal (Reports → Accounting journal)")
+			case epassi.Format:
+				names = append(names, "Epassi's export for service providers")
+			default:
+				names = append(names, id)
+			}
 		}
-		return id
+		return "Kilta reads " + strings.Join(names, " and ") + "."
 	},
-	Files:           "Files",
-	ReviewButton:    "Review",
-	CreditFromLabel: "Credit members with payments from",
-	CreditFromHelp: func(suggested string) string {
-		return "Earlier rows are stored for the finance view only. If members were brought over from the old register, choose the day after: their balances already count payments up to then. The day is chosen once and cannot be changed later. Suggested: " + suggested + "."
+	TooMuch:   func(max int) string { return fmt.Sprintf("Choose 1 to %d files.", max) },
+	Attention: "Needs attention",
+	Unmatched: func(n int, amount string) string {
+		return fmt.Sprintf("%d %s (%s €) without a reference Kilta knows.", n, plural(n, "payment", "payments"), amount)
 	},
-	CreditFromSet: func(day string) string { return "Payments credit members from " + day + "." },
-	ReviewTitle:   "Review the import",
-	ReviewIntro:   "Nothing has been stored yet. Choose the files to import.",
-	Tick:          "Import this file",
-	ImportButton:  "Import the chosen files",
-	StartOver:     "Start over",
-	NotRecognised: "Files not recognised",
+	MatchThem:   "Match them",
+	NotImported: func(name string) string { return name + " was not imported:" },
 	Reason: func(r importer.Reason) string {
 		switch r {
 		case importer.TooLarge:
-			return "too large"
+			return "The file is too large."
 		case importer.NotText:
-			return "not a format Kilta reads"
+			return "Kilta does not read this kind of file."
 		case importer.Empty:
-			return "empty"
+			return "The file is empty."
 		}
-		return "not recognised"
+		return "Kilta does not recognise the file."
 	},
-	BusinessIDIs: func(id string) string { return "Business ID " + id },
-	Rows: func(total, fresh, known int) string {
-		return fmt.Sprintf("%d transactions: %d new, %d already stored", total, fresh, known)
+	Issue:   bankIssueEN,
+	Problem: bankProblemEN,
+	MissingFrom: func(name string, n int) string {
+		return fmt.Sprintf("%s: %d %s already stored for this period %s missing from the file. Check %s at the bank.",
+			name, n, plural(n, "transaction", "transactions"), plural(n, "is", "are"), plural(n, "it", "them"))
 	},
-	InOut: func(in, out string) string { return "New income " + in + " €, spending " + out + " €" },
-	Recategorised: func(n int) string {
-		return fmt.Sprintf("The bank has recategorised %d %s; the bank's category is taken.", n, plural(n, "transaction", "transactions"))
+	Imported: func(n int) string {
+		if n == 1 {
+			return "File imported"
+		}
+		return fmt.Sprintf("%d files imported", n)
 	},
-	NewCategories:   func(names []string) string { return "New categories: " + strings.Join(names, ", ") },
-	PaymentsHeading: "Payments to post",
-	Posting: func(p finance.Posting) string {
+	NothingNew: "Nothing new: everything was already imported.",
+	Added: func(n int) string {
+		return fmt.Sprintf("%d new %s stored", n, plural(n, "transaction", "transactions"))
+	},
+	Posted: func(p finance.Posting, n int) string {
 		switch p {
 		case finance.ToMember:
-			return "to members by reference"
+			return fmt.Sprintf("%d %s credited to members", n, plural(n, "payment", "payments"))
 		case finance.ToInvoice:
-			return "to invoices"
-		case finance.ToSuspense:
-			return "unmatched"
+			return fmt.Sprintf("%d %s paid", n, plural(n, "invoice", "invoices"))
 		case finance.ToProvider:
-			return "payouts from payment providers"
-		case finance.AlreadyPosted:
-			return "already posted"
+			return fmt.Sprintf("%d %s from payment providers", n, plural(n, "payout", "payouts"))
 		}
-		return string(p)
+		return fmt.Sprintf("%d %s", n, p)
 	},
-	ProviderTotals: func(n int, gross, fee string) string {
-		return fmt.Sprintf("%d %s: gross %s €, commission %s €", n, plural(n, "payment", "payments"), gross, fee)
+	Recategorised: func(n int) string {
+		return fmt.Sprintf("The bank has recategorised %d %s; the categories are updated.", n, plural(n, "transaction", "transactions"))
 	},
-	Skipped:      func(n int) string { return fmt.Sprintf("%d label or totals %s left out.", n, plural(n, "row", "rows")) },
-	MissingRows:  "Stored, but missing from the file:",
-	Issue:        bankIssueEN,
-	Problem:      bankProblemEN,
-	ResultsTitle: "Import results",
-	Done: func(o finance.Outcome) string {
-		return fmt.Sprintf("%d new transactions, %d recategorised, %d payments posted, %d of them unmatched.",
-			o.Added, o.Recategorised, o.Payments.Posted(), o.Payments[finance.ToSuspense].N)
+	FileFacts: func(p finance.Plan) string {
+		return fileFacts(p, func(n int) string { return fmt.Sprintf("%d %s", n, plural(n, "payment", "payments")) })
 	},
-	NothingTicked: "No file was chosen.",
 
 	BankPaymentWord:     "Bank payment",
 	ProviderPaymentWord: func(name string) string { return name + " payment" },
