@@ -254,8 +254,10 @@ sketch of an SSH door.
 Bank files come in on the **Import** page (board only) or through
 `POST /api/bank/statements`, which takes the file as the bank gave it, so a
 script that fetches statements (such as holvi-playwright) can send them
-straight on. Without `apply` the API only says what importing would do, as
-the page's review does.
+straight on. The page asks nothing: it imports every file it can in one
+step, then says what was done and what needs attention (payments without a
+known reference, files it could not import, stored rows a statement no
+longer lists). Without `apply` the API only says what importing would do.
 
 - **Formats** are read in `internal/importer`: each is a `Detect` and a
   `Parse` into `internal/bank`'s `Statement`, and the format is worked out
@@ -268,11 +270,13 @@ the page's review does.
   reference the invoice, anything else goes to suspense. A transaction is
   recognised by its source and the format's id for it, so importing the same
   file or an overlapping period again stores and posts nothing twice.
-- **The credit-from day.** Members brought over from the old register came
-  with an opening balance that already counts their payments up to then. So
-  each lab has a day from which bank payments credit members: chosen with
-  the first import, after every `source='registry'` entry, and never moved.
-  Earlier rows are stored for the finance view only.
+- **The credit-from day.** An opening balance (a journal entry with
+  `source='registry'`) already counts the member's payments up to its day,
+  so those must not be credited again. The first import after one sets the
+  lab's credit-from day to the day after the latest, and it never moves;
+  earlier rows are stored for the finance view only. A lab with no opening
+  balances has no such day, and every payment credits. The API's
+  `creditFrom` sets the day explicitly instead.
 - The first statement that names a Business ID pins it; a statement for
   another is refused.
 - **Payment providers** such as Epassi send their own report of what

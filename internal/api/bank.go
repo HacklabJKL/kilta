@@ -31,11 +31,12 @@ func registerBank(api huma.API) {
 			"Kilta works out its format " +
 			"from its content (GET /api/bank/formats lists them). Without apply, nothing is written: the answer " +
 			"says what importing it would do. With apply, it is imported in one transaction: new transactions " +
-			"are stored, stored ones take the bank's current category, and money in on or after the lab's " +
-			"credit-from day is posted to members, invoices or suspense by its reference, once; a provider's " +
+			"are stored, stored ones take the bank's current category, and money in is posted to members, " +
+			"invoices or suspense by its reference, once, unless it comes before the lab's credit-from day " +
+			"(see creditFrom); a provider's " +
 			"payout settles what the provider owed. A provider's report credits members the gross of each " +
 			"payment, its commission being the lab's cost. Importing the " +
-			"same file or an overlapping one again is safe. The lab's first import must give creditFrom. " +
+			"same file or an overlapping one again is safe. " +
 			"A file that cannot be imported is 422 with apply, and lists its blockers either way. Board only.",
 		MaxBodyBytes: int64(importer.MaxBytes()),
 	}, importStatement)
@@ -52,7 +53,7 @@ func registerBank(api huma.API) {
 type importStatementInput struct {
 	Name       string `query:"name" doc:"The file's name, for the import's record and messages." example:"Accounting_journal_2026.xlsx"`
 	Apply      bool   `query:"apply" doc:"Import it. Without, only say what importing it would do."`
-	CreditFrom string `query:"creditFrom" format:"date" doc:"For the lab's first import: the day from which bank payments credit members. After the balances brought over from the old register, if any. Set once; ignored later."`
+	CreditFrom string `query:"creditFrom" format:"date" doc:"The day from which bank payments credit members, when members' balances already count the payments before it. Set once, by the first import that gives it or that follows an opening balance (an entry with source 'registry'), which sets the day after the latest one; ignored once set. Without either, every payment credits."`
 	RawBody    []byte `contentType:"application/octet-stream"`
 }
 

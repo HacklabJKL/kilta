@@ -48,7 +48,7 @@ func PlanProvider(ctx context.Context, q *labdb.Queries, name, format string, ps
 	if err := planCreditFrom(ctx, q, s, proposed, &p.CreditFrom, &p.Blockers); err != nil {
 		return p, err
 	}
-	before := 0
+	early := 0
 	for _, pay := range ps.Payments {
 		posting, err := providerPosting(ctx, q, ps.Source, pay)
 		if err != nil {
@@ -59,8 +59,8 @@ func PlanProvider(ctx context.Context, q *labdb.Queries, name, format string, ps
 		} else {
 			p.Fresh++
 		}
-		if p.CreditFrom == nil || pay.PaidOn < *p.CreditFrom {
-			before++
+		if before(p.CreditFrom, pay.PaidOn) {
+			early++
 			continue
 		}
 		p.Payments.add(posting, pay.Gross)
@@ -69,8 +69,8 @@ func PlanProvider(ctx context.Context, q *labdb.Queries, name, format string, ps
 			p.FeeCents += pay.Fee
 		}
 	}
-	if before > 0 && p.CreditFrom != nil {
-		p.Warnings = append(p.Warnings, Issue{Code: BeforeCreditFrom, N: before, Date: *p.CreditFrom})
+	if early > 0 {
+		p.Warnings = append(p.Warnings, Issue{Code: BeforeCreditFrom, N: early, Date: *p.CreditFrom})
 	}
 	return p, nil
 }
@@ -102,13 +102,15 @@ func ImportProvider(ctx context.Context, db *sql.DB, name, format string, ps ban
 	if !p.Importable() {
 		return Outcome{}, fmt.Errorf("%s cannot be imported: %s", name, p.Blockers[0].Code)
 	}
-	if err := SetCreditFrom(ctx, q, *p.CreditFrom, by); err != nil {
-		return Outcome{}, err
+	if p.CreditFrom != nil {
+		if err := SetCreditFrom(ctx, q, *p.CreditFrom, by); err != nil {
+			return Outcome{}, err
+		}
 	}
 	out := Outcome{Payments: Counts{}}
 	var receivable, fees int64
 	for _, pay := range ps.Payments {
-		if pay.PaidOn < *p.CreditFrom {
+		if before(p.CreditFrom, pay.PaidOn) {
 			continue
 		}
 		if receivable == 0 {

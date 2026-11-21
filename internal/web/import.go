@@ -1,20 +1,19 @@
 package web
 
-// The Import page: the board uploads bank statements, reviews what they
-// would do, and imports the ones it ticks. Scripts do the same through the
-// API (internal/api/bank.go).
+// The Import page: the board chooses files and imports them in one step.
+// Nothing is asked first: importing the same file again stores and posts
+// nothing twice, and the day members are credited from is worked out
+// (finance.AutoCreditFrom). The page then says what was done, and first
+// what needs someone's attention. Scripts do the same through the API
+// (internal/api/bank.go).
 
 import (
-	"encoding/base64"
-	"errors"
 	"io"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/HacklabJKL/kilta/internal/auth"
-	"github.com/HacklabJKL/kilta/internal/date"
 	"github.com/HacklabJKL/kilta/internal/finance"
 	"github.com/HacklabJKL/kilta/internal/i18n"
 	"github.com/HacklabJKL/kilta/internal/importer"
@@ -25,72 +24,46 @@ import (
 // maxImportFiles is how many files one upload takes.
 const maxImportFiles = 12
 
-// maxImportBody bounds an upload or a review form: the files, base64 on the
-// way back, and the rest of the form.
-func maxImportBody() int64 { return int64(maxImportFiles)*int64(importer.MaxBytes())*4/3 + 1<<20 }
+// maxImportBody bounds an upload: the files and the rest of the form.
+func maxImportBody() int64 { return int64(maxImportFiles)*int64(importer.MaxBytes()) + 1<<20 }
 
 func registerImport(mux *http.ServeMux) {
 	mux.HandleFunc("GET /import", board(importPage))
-	mux.HandleFunc("POST /import/review", board(importReview))
-	mux.HandleFunc("POST /import/apply", board(importApply))
+	mux.HandleFunc("POST /import", board(importFiles))
 }
 
 func importPage(w http.ResponseWriter, r *http.Request) {
-	renderImportPage(w, r, "")
+	render(w, r, views.ImportView(newImportPage()))
 }
 
-func renderImportPage(w http.ResponseWriter, r *http.Request, problem string) {
-	ctx := r.Context()
-	l := lab.FromContext(ctx)
-	s, err := finance.LoadSetting(ctx, l.Q)
-	if err != nil {
-		serverError(w, r, err)
-		return
-	}
-	f := views.ImportForm{Set: s.CreditFrom, Problem: problem}
-	if f.Suggested, err = finance.SuggestCreditFrom(ctx, l.Q, l.Today()); err != nil {
-		serverError(w, r, err)
-		return
-	}
+func newImportPage() views.ImportPage {
+	var p views.ImportPage
 	for _, format := range importer.Formats {
-		f.Formats = append(f.Formats, format.ID)
+		p.Formats = append(p.Formats, format.ID)
 	}
-	if problem != "" {
-		w.WriteHeader(http.StatusUnprocessableEntity)
-	}
-	render(w, r, views.ImportPage(f))
+	return p
 }
 
-// readCreditFrom is the day in the form's credit_from field, if any.
-func readCreditFrom(r *http.Request) (*date.Date, error) {
-	v := strings.TrimSpace(r.FormValue("credit_from"))
-	if v == "" {
-		return nil, nil
-	}
-	d, err := date.Parse(v)
-	if err != nil {
-		return nil, errors.New("not a day: " + v)
-	}
-	return &d, nil
-}
-
-func importReview(w http.ResponseWriter, r *http.Request) {
+// importFiles imports every file it can, each in a transaction of its own,
+// in the order they came.
+func importFiles(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	b := i18n.B(ctx)
+	page := newImportPage()
 	r.Body = http.MaxBytesReader(w, r.Body, maxImportBody())
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
-		http.Error(w, "the upload is too large or malformed", http.StatusRequestEntityTooLarge)
-		return
-	}
-	creditFrom, err := readCreditFrom(r)
-	if err != nil {
-		renderImportPage(w, r, err.Error())
+		page.Problem = b.TooMuch(maxImportFiles)
+		w.WriteHeader(http.StatusRequestEntityTooLarge)
+		render(w, r, views.ImportView(page))
 		return
 	}
 	headers := r.MultipartForm.File["files"]
 	if len(headers) == 0 || len(headers) > maxImportFiles {
-		renderImportPage(w, r, "Upload 1 to "+strconv.Itoa(maxImportFiles)+" files.")
+		page.Problem = b.TooMuch(maxImportFiles)
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		render(w, r, views.ImportView(page))
 		return
 	}
-	var files []upload
 	for _, h := range headers {
 		f, err := h.Open()
 		if err != nil {
@@ -103,50 +76,56 @@ func importReview(w http.ResponseWriter, r *http.Request) {
 			serverError(w, r, err)
 			return
 		}
-		files = append(files, upload{name: baseName(h.Filename), data: data})
-	}
-	review(w, r, files, creditFrom)
-}
-
-// upload is one file as sent.
-type upload struct {
-	name   string
-	data   []byte
-	picked bool
-}
-
-func review(w http.ResponseWriter, r *http.Request, files []upload, creditFrom *date.Date) {
-	page := views.ImportReview{}
-	for _, u := range files {
-		file, reason, err := importer.Read(u.data)
-		if reason != "" || err != nil {
-			if err != nil {
-				reason = importer.NotRecognised
-			}
-			page.Unknown = append(page.Unknown, views.ImportUnknown{Name: u.name, Reason: reason})
-			continue
-		}
-		p, err := plan(r, u.name, file, creditFrom)
+		res, err := importFile(r, baseName(h.Filename), data)
 		if err != nil {
 			serverError(w, r, err)
 			return
 		}
-		if p.CreditFrom != nil {
-			page.CreditFrom = string(*p.CreditFrom)
-		}
-		page.Files = append(page.Files, views.ImportFile{Index: len(page.Files), Name: u.name, Data: u.data, Plan: p})
+		page.Files = append(page.Files, res)
 	}
-	render(w, r, views.ImportReviewPage(page))
+	render(w, r, views.ImportView(page))
 }
 
-// plan works out what importing a file would do.
-func plan(r *http.Request, name string, file importer.File, creditFrom *date.Date) (finance.Plan, error) {
+// importFile reads a file, plans it to say what stops it, if anything, and
+// imports it if nothing does. The error is for the database failing; a file
+// that cannot be imported says why in the result.
+func importFile(r *http.Request, name string, data []byte) (views.ImportedFile, error) {
 	ctx := r.Context()
 	l := lab.FromContext(ctx)
-	if file.Statement != nil {
-		return finance.PlanStatement(ctx, l.Q, name, file.Format, *file.Statement, creditFrom)
+	res := views.ImportedFile{Name: name}
+	file, reason, err := importer.Read(data)
+	if reason != "" || err != nil {
+		if err != nil {
+			reason = importer.NotRecognised
+		}
+		res.Unknown = reason
+		return res, nil
 	}
-	return finance.PlanProvider(ctx, l.Q, name, file.Format, *file.Provider, creditFrom)
+	if file.Statement != nil {
+		res.Plan, err = finance.PlanStatement(ctx, l.Q, name, file.Format, *file.Statement, nil)
+	} else {
+		res.Plan, err = finance.PlanProvider(ctx, l.Q, name, file.Format, *file.Provider, nil)
+	}
+	if err != nil || !res.Plan.Importable() {
+		return res, err
+	}
+	by := auth.FromContext(ctx).Actor()
+	words := i18n.BankWords(l.DefaultLanguage)
+	if file.Statement != nil {
+		res.Outcome, err = finance.ImportStatement(ctx, l.DB, name, file.Format, *file.Statement, nil, by, words)
+	} else {
+		res.Outcome, err = finance.ImportProvider(ctx, l.DB, name, file.Format, *file.Provider, nil, by, words)
+	}
+	if err != nil {
+		// Planned importable a moment ago: something changed in between, or
+		// the database failed. Either way the file is not imported.
+		slog.ErrorContext(ctx, "importing a file failed", "format", file.Format, "err", err)
+		res.Failed = err.Error()
+		return res, nil
+	}
+	slog.InfoContext(ctx, "imported a file", "format", file.Format, "added", res.Outcome.Added, "posted", res.Outcome.Payments.Posted())
+	res.Imported = true
+	return res, nil
 }
 
 // baseName is a file's name without any directory a browser sent with it.
@@ -159,78 +138,4 @@ func baseName(name string) string {
 		return "?"
 	}
 	return name
-}
-
-// readReviewForm reads the files back from the review form, by their place
-// in it. Nothing in it is trusted: every file is read and planned again.
-func readReviewForm(r *http.Request) ([]upload, error) {
-	count, err := strconv.Atoi(r.FormValue("count"))
-	if err != nil || count < 0 || count > maxImportFiles {
-		return nil, errors.New("malformed import form")
-	}
-	files := make([]upload, count)
-	for i := range count {
-		f := func(name string) string { return r.FormValue(name + "_" + strconv.Itoa(i)) }
-		data, err := base64.StdEncoding.DecodeString(f("data"))
-		if err != nil || len(data) > importer.MaxBytes() {
-			return nil, errors.New("malformed import form")
-		}
-		files[i] = upload{name: baseName(f("name")), data: data, picked: f("pick") == "1"}
-	}
-	return files, nil
-}
-
-// importApply imports the ticked files, each in a transaction of its own,
-// with the day the review was made with.
-func importApply(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxImportBody())
-	if err := r.ParseMultipartForm(32 << 20); err != nil {
-		http.Error(w, "the form is too large or malformed", http.StatusRequestEntityTooLarge)
-		return
-	}
-	files, err := readReviewForm(r)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	creditFrom, err := readCreditFrom(r)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	ctx := r.Context()
-	l := lab.FromContext(ctx)
-	b := i18n.B(ctx)
-	words := i18n.BankWords(l.DefaultLanguage)
-	by := auth.FromContext(ctx).Actor()
-	var results []views.ImportResult
-	for _, u := range files {
-		if !u.picked {
-			continue
-		}
-		res := views.ImportResult{Name: u.name}
-		file, reason, err := importer.Read(u.data)
-		switch {
-		case reason != "":
-			res.Message = b.Reason(reason)
-		case err != nil:
-			res.Message = err.Error()
-		default:
-			var out finance.Outcome
-			if file.Statement != nil {
-				out, err = finance.ImportStatement(ctx, l.DB, u.name, file.Format, *file.Statement, creditFrom, by, words)
-			} else {
-				out, err = finance.ImportProvider(ctx, l.DB, u.name, file.Format, *file.Provider, creditFrom, by, words)
-			}
-			if err != nil {
-				slog.ErrorContext(ctx, "importing a file failed", "format", file.Format, "err", err)
-				res.Message = err.Error()
-				break
-			}
-			slog.InfoContext(ctx, "imported a file", "format", file.Format, "added", out.Added, "posted", out.Payments.Posted())
-			res.OK, res.Message = true, b.Done(out)
-		}
-		results = append(results, res)
-	}
-	render(w, r, views.ImportResultsPage(results))
 }

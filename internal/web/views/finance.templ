@@ -135,8 +135,6 @@ templ FinancePage(f FinanceReport) {
 			<p class="hint">
 				if f.Setting.CreditFrom != nil {
 					{ i18n.F(ctx).CreditFromIs(i18n.Date(ctx, *f.Setting.CreditFrom)) }
-				} else {
-					{ i18n.F(ctx).CreditFromUnset }
 				}
 				if f.Setting.BusinessID != "" {
 					{ " " + i18n.F(ctx).BusinessIDIs(f.Setting.BusinessID) }
