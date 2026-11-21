@@ -6,8 +6,8 @@ The SQLite databases live on a separate data disk, and Litestream streams
 every change to a bucket in UpCloud Managed Object Storage, as
 `deploy/start.sh` describes.
 
-The server and its disk are in Stavanger (`no-svg1`); the object storage is
-in the `europe-1` region, which is based in Helsinki. Both are in the EEA.
+The server and its disk are in Warsaw (`pl-waw1`); the object storage is in
+the `europe-1` region, which is based in Helsinki. Both are in the EEA.
 
 OpenTofu describes all of it in this directory. Two workflows drive it:
 
@@ -35,12 +35,22 @@ replaces the server. The plan says `must be replaced` when that happens.
 The account this was first set up on is on UpCloud's trial, which shaped two
 choices:
 
-- **Zone.** The trial creates nothing in either Helsinki zone, so
-  `kilta.auto.tfvars` sets `no-svg1`. Changing the zone later means a new
-  data disk, and `prevent_destroy` stops OpenTofu from simply replacing the
-  old one. To move, remove the disk from the state (`tofu state rm
-  upcloud_storage.data`), apply, let the new server restore from the bucket,
-  and then delete the old disk by hand.
+- **Zone.** The trial creates nothing in either Helsinki zone, and since
+  November 2026 nothing in Stavanger (`no-svg1`) either, where Kilta first
+  ran. `kilta.auto.tfvars` sets `pl-waw1`. Changing the zone means a new data
+  disk, and `prevent_destroy` stops OpenTofu from simply replacing the old
+  one. To move, with the server stopped or gone, copy the disk to the new
+  zone, swap the copy into the state, and apply:
+
+  ```bash
+  upctl storage clone kilta-data --title kilta-data --zone <zone> --tier maxiops
+  tofu state rm upcloud_storage.data
+  tofu import upcloud_storage.data <UUID of the copy>
+  ```
+
+  Then change `zone`, push, and delete the old disk by hand once Kilta is up
+  in the new zone. Without a copy, the new server starts on an empty disk and
+  restores from the bucket instead.
 - **Firewall.** The trial refuses servers without UpCloud's firewall, so
   `server.tf` turns it on. There are no `upcloud_firewall_rules`, so it
   filters nothing itself.
