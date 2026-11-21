@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"strconv"
 
+	"github.com/HacklabJKL/kilta/internal/bank"
 	"github.com/HacklabJKL/kilta/internal/date"
 	"github.com/HacklabJKL/kilta/internal/finance"
 	"github.com/HacklabJKL/kilta/internal/i18n"
@@ -176,29 +177,33 @@ templ importCard(f ImportFile) {
 		</div>
 		@importIssues("blockers", f.Plan.Blockers)
 		@importIssues("warnings", f.Plan.Warnings)
-		{{ st := f.Plan.Statement }}
-		<div class="facts">
-			if st.BusinessID != "" {
-				<div>{ i18n.B(ctx).BusinessIDIs(st.BusinessID) }</div>
-			}
-			if st.From != "" {
-				<div>{ i18n.Date(ctx, st.From) } – { i18n.Date(ctx, st.To) }</div>
-			}
-			<div>{ i18n.B(ctx).Rows(len(st.Transactions), f.Plan.Fresh, f.Plan.Known) }</div>
-			<div>{ i18n.B(ctx).InOut(i18n.Money(ctx, f.Plan.InCents), i18n.Money(ctx, f.Plan.OutCents)) }</div>
-		</div>
+		if ps := f.Plan.Provider; ps != nil {
+			<div class="facts">
+				<div>{ i18n.B(ctx).ProviderTotals(len(ps.Payments), i18n.Money(ctx, f.Plan.InCents), i18n.Money(ctx, f.Plan.FeeCents)) }</div>
+				if ps.Skipped > 0 {
+					<div class="hint">{ i18n.B(ctx).Skipped(ps.Skipped) }</div>
+				}
+			</div>
+			@problems(ps.Problems)
+		} else {
+			{{ st := f.Plan.Statement }}
+			<div class="facts">
+				if st.BusinessID != "" {
+					<div>{ i18n.B(ctx).BusinessIDIs(st.BusinessID) }</div>
+				}
+				if st.From != "" {
+					<div>{ i18n.Date(ctx, st.From) } – { i18n.Date(ctx, st.To) }</div>
+				}
+				<div>{ i18n.B(ctx).Rows(len(st.Transactions), f.Plan.Fresh, f.Plan.Known) }</div>
+				<div>{ i18n.B(ctx).InOut(i18n.Money(ctx, f.Plan.InCents), i18n.Money(ctx, f.Plan.OutCents)) }</div>
+			</div>
+			@problems(st.Problems)
+		}
 		if f.Plan.Recategorised > 0 {
 			<p class="hint">{ i18n.B(ctx).Recategorised(f.Plan.Recategorised) }</p>
 		}
 		if len(f.Plan.NewCategories) > 0 {
 			<p class="hint">{ i18n.B(ctx).NewCategories(f.Plan.NewCategories) }</p>
-		}
-		if len(st.Problems) > 0 {
-			<ul class="msgs blockers">
-				for _, p := range st.Problems {
-					<li>{ i18n.B(ctx).Problem(p) }</li>
-				}
-			</ul>
 		}
 		if len(f.Plan.Payments) > 0 {
 			<div class="facts"><strong>{ i18n.B(ctx).PaymentsHeading }</strong></div>
@@ -221,6 +226,16 @@ templ importCard(f ImportFile) {
 			</details>
 		}
 	</div>
+}
+
+templ problems(ps []bank.Problem) {
+	if len(ps) > 0 {
+		<ul class="msgs blockers">
+			for _, p := range ps {
+				<li>{ i18n.B(ctx).Problem(p) }</li>
+			}
+		</ul>
+	}
 }
 
 templ importIssues(class string, issues []finance.Issue) {

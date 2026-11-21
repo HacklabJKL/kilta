@@ -1,9 +1,11 @@
 // Package importer works out which format a file is in, from its content and
-// never its name, and reads it into Kilta's own shape (internal/bank).
+// never its name, and reads it into Kilta's own shape (internal/bank): a bank
+// statement, or a payment provider's report.
 //
-// Each format is an entry in Formats. Supporting another bank's files is a
-// new entry: a Detect and a Parse. Nothing that stores or posts what was read
-// changes.
+// Each format is an entry in Formats. Supporting another bank's files, or
+// another benefit provider's, is a new entry: a Detect and a Parse (and for
+// a provider, how its payouts look on a bank statement). Nothing that stores
+// or posts what was read changes.
 package importer
 
 import (
@@ -11,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/HacklabJKL/kilta/internal/bank"
+	"github.com/HacklabJKL/kilta/internal/importer/epassi"
 	"github.com/HacklabJKL/kilta/internal/importer/holvi"
 )
 
@@ -23,14 +26,25 @@ type Format struct {
 	// Detect reports whether data is a file of this format. It must be
 	// cheap and must not mistake another format's files for its own.
 	Detect func(data []byte) bool
-	// Parse reads a file. It fails only when data is not of this format;
-	// what is wrong inside goes in the statement's Problems.
+	// A format has one of these. Each fails only when data is not of this
+	// format; what is wrong inside goes in the result's Problems.
+	//
+	// Parse reads a bank statement.
 	Parse func(data []byte) (bank.Statement, error)
+	// ParseProvider reads a payment provider's report.
+	ParseProvider func(data []byte) (bank.ProviderStatement, error)
+	// IsPayout, for a provider, recognises it paying the lab out on a bank
+	// statement.
+	IsPayout func(bank.Transaction) bool
+	// Source is a provider's Source, for marking its payouts.
+	Source string
 }
 
 // Formats are tried in order; the first that recognises a file has it.
 var Formats = []Format{
 	{ID: holvi.Format, MaxBytes: holvi.MaxBytes, Detect: holvi.Detect, Parse: holvi.Parse},
+	{ID: epassi.Format, MaxBytes: epassi.MaxBytes, Detect: epassi.Detect, ParseProvider: epassi.Parse,
+		IsPayout: epassi.IsPayout, Source: epassi.Source},
 }
 
 // MaxBytes is the largest file any format takes.
@@ -75,14 +89,50 @@ func Detect(data []byte) (f Format, reason Reason, ok bool) {
 	return Format{}, NotRecognised, false
 }
 
+// File is a file as read: one of Statement and Provider is set.
+type File struct {
+	Format    string
+	Statement *bank.Statement
+	Provider  *bank.ProviderStatement
+}
+
 // Read finds a file's format and reads it. When no format takes it, reason
-// says why and the statement is empty. An error means the file looked like a
-// format but could not be read as one.
-func Read(data []byte) (f Format, st bank.Statement, reason Reason, err error) {
+// says why and the file is empty. An error means the file looked like a
+// format but could not be read as one. A bank statement's provider payouts
+// are marked (bank.Transaction.PayoutOf).
+func Read(data []byte) (file File, reason Reason, err error) {
 	f, reason, ok := Detect(data)
 	if !ok {
-		return Format{}, bank.Statement{}, reason, nil
+		return File{}, reason, nil
 	}
-	st, err = f.Parse(data)
-	return f, st, "", err
+	file.Format = f.ID
+	switch {
+	case f.Parse != nil:
+		st, err := f.Parse(data)
+		if err != nil {
+			return file, "", err
+		}
+		MarkPayouts(&st)
+		file.Statement = &st
+	default:
+		ps, err := f.ParseProvider(data)
+		if err != nil {
+			return file, "", err
+		}
+		file.Provider = &ps
+	}
+	return file, "", nil
+}
+
+// MarkPayouts marks the transactions on a statement that a provider of
+// ours would recognise as its payout.
+func MarkPayouts(st *bank.Statement) {
+	for i := range st.Transactions {
+		for _, f := range Formats {
+			if f.IsPayout != nil && f.IsPayout(st.Transactions[i]) {
+				st.Transactions[i].PayoutOf = f.Source
+				break
+			}
+		}
+	}
 }

@@ -25,13 +25,16 @@ func registerBank(api huma.API) {
 		OperationID: "import-bank-statement",
 		Method:      http.MethodPost,
 		Path:        "/api/bank/statements",
-		Summary:     "Review or import a bank statement",
+		Summary:     "Review or import a bank statement or a provider's report",
 		Tags:        []string{"Bank"},
-		Description: "The body is a statement file exactly as the bank gave it; Kilta works out its format " +
+		Description: "The body is a file exactly as the bank, or a payment provider such as Epassi, gave it; " +
+			"Kilta works out its format " +
 			"from its content (GET /api/bank/formats lists them). Without apply, nothing is written: the answer " +
 			"says what importing it would do. With apply, it is imported in one transaction: new transactions " +
 			"are stored, stored ones take the bank's current category, and money in on or after the lab's " +
-			"credit-from day is posted to members, invoices or suspense by its reference, once. Importing the " +
+			"credit-from day is posted to members, invoices or suspense by its reference, once; a provider's " +
+			"payout settles what the provider owed. A provider's report credits members the gross of each " +
+			"payment, its commission being the lab's cost. Importing the " +
 			"same file or an overlapping one again is safe. The lab's first import must give creditFrom. " +
 			"A file that cannot be imported is 422 with apply, and lists its blockers either way. Board only.",
 		MaxBodyBytes: int64(importer.MaxBytes()),
@@ -53,6 +56,15 @@ type importStatementInput struct {
 	RawBody    []byte `contentType:"application/octet-stream"`
 }
 
+type providerSummary struct {
+	Format   string         `json:"format"`
+	Source   string         `json:"source"`
+	Name     string         `json:"name"`
+	Payments int            `json:"payments"`
+	Skipped  int            `json:"skipped"`
+	Problems []bank.Problem `json:"problems"`
+}
+
 type statementSummary struct {
 	Format       string         `json:"format"`
 	Source       string         `json:"source"`
@@ -65,9 +77,11 @@ type statementSummary struct {
 
 type importStatementOutput struct {
 	Body struct {
-		Statement  statementSummary `json:"statement"`
-		Importable bool             `json:"importable"`
-		Plan       finance.Plan     `json:"plan"`
+		// One of these two.
+		Statement  *statementSummary `json:"statement,omitempty"`
+		Provider   *providerSummary  `json:"provider,omitempty"`
+		Importable bool              `json:"importable"`
+		Plan       finance.Plan      `json:"plan"`
 		// Only with apply.
 		Outcome *finance.Outcome `json:"outcome,omitempty"`
 	}
@@ -89,25 +103,32 @@ func importStatement(ctx context.Context, in *importStatementInput) (*importStat
 	if name == "" {
 		name = "api"
 	}
-	format, st, reason, err := importer.Read(in.RawBody)
+	file, reason, err := importer.Read(in.RawBody)
 	switch {
 	case reason != "":
-		return nil, huma.Error422UnprocessableEntity("not a statement Kilta reads: " + string(reason))
+		return nil, huma.Error422UnprocessableEntity("not a file Kilta reads: " + string(reason))
 	case err != nil:
-		return nil, huma.Error422UnprocessableEntity("cannot read it as " + format.ID + ": " + err.Error())
+		return nil, huma.Error422UnprocessableEntity("cannot read it as " + file.Format + ": " + err.Error())
 	}
 	l := lab.FromContext(ctx)
-	p, err := finance.PlanStatement(ctx, l.Q, name, format.ID, st, creditFrom)
+	out := &importStatementOutput{}
+	var p finance.Plan
+	if st := file.Statement; st != nil {
+		p, err = finance.PlanStatement(ctx, l.Q, name, file.Format, *st, creditFrom)
+		out.Body.Statement = &statementSummary{
+			Format: file.Format, Source: st.Source, BusinessID: st.BusinessID, From: st.From, To: st.To,
+			Transactions: len(st.Transactions), Problems: nonNil(st.Problems),
+		}
+	} else {
+		ps := file.Provider
+		p, err = finance.PlanProvider(ctx, l.Q, name, file.Format, *ps, creditFrom)
+		out.Body.Provider = &providerSummary{
+			Format: file.Format, Source: ps.Source, Name: ps.Name, Payments: len(ps.Payments),
+			Skipped: ps.Skipped, Problems: nonNil(ps.Problems),
+		}
+	}
 	if err != nil {
 		return nil, err
-	}
-	out := &importStatementOutput{}
-	out.Body.Statement = statementSummary{
-		Format: format.ID, Source: st.Source, BusinessID: st.BusinessID, From: st.From, To: st.To,
-		Transactions: len(st.Transactions), Problems: st.Problems,
-	}
-	if out.Body.Statement.Problems == nil {
-		out.Body.Statement.Problems = []bank.Problem{}
 	}
 	out.Body.Importable, out.Body.Plan = p.Importable(), p
 	if !in.Apply {
@@ -120,8 +141,14 @@ func importStatement(ctx context.Context, in *importStatementInput) (*importStat
 		}
 		return nil, huma.Error422UnprocessableEntity("cannot be imported: " + strings.Join(codes, ", "))
 	}
-	words := finance.Words{BankPayment: i18n.BankFor(i18n.Lang(l.DefaultLanguage)).BankPaymentWord, Language: l.DefaultLanguage}
-	o, err := finance.ImportStatement(ctx, l.DB, name, format.ID, st, creditFrom, auth.FromContext(ctx).Actor(), words)
+	words := i18n.BankWords(l.DefaultLanguage)
+	by := auth.FromContext(ctx).Actor()
+	var o finance.Outcome
+	if file.Statement != nil {
+		o, err = finance.ImportStatement(ctx, l.DB, name, file.Format, *file.Statement, creditFrom, by, words)
+	} else {
+		o, err = finance.ImportProvider(ctx, l.DB, name, file.Format, *file.Provider, creditFrom, by, words)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -144,4 +171,11 @@ func listFormats(ctx context.Context, _ *struct{}) (*listFormatsOutput, error) {
 		out.Body.Formats = append(out.Body.Formats, f.ID)
 	}
 	return out, nil
+}
+
+func nonNil(p []bank.Problem) []bank.Problem {
+	if p == nil {
+		return []bank.Problem{}
+	}
+	return p
 }

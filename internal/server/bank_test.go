@@ -150,7 +150,7 @@ func TestAScriptImportsAStatementThroughTheAPI(t *testing.T) {
 	expect(t, post("", []byte("not a statement")), 422)
 	var formats struct{ Formats []string }
 	_ = json.Unmarshal(get(h, jkl, "/api/bank/formats").Body.Bytes(), &formats)
-	if strings.Join(formats.Formats, ",") != "holvi-journal" {
+	if strings.Join(formats.Formats, ",") != "holvi-journal,epassi" {
 		t.Errorf("formats %v", formats.Formats)
 	}
 }
@@ -162,5 +162,39 @@ func TestOnlyTheBoardImports(t *testing.T) {
 	}
 	if rec := get(h, jkl, "/import"); rec.Code != http.StatusSeeOther {
 		t.Errorf("page without signing in: %d", rec.Code)
+	}
+}
+
+func TestAnEpassiExportGoesThroughTheSameEndpoint(t *testing.T) {
+	h := setup(t, true)
+	export := holvitest.Epassi([]holvitest.EpassiRow{
+		{When: "12.02.2026 10:00", Gross: "20", Fee: "1.275", Net: "18.725", ID: "900000001", OCR: reference.ForMember(1)},
+	}, false)
+	rec := send(h, "POST", jkl, "/api/bank/statements?apply=true&creditFrom=2026-01-01", string(export), "Content-Type", "application/octet-stream")
+	expect(t, rec, 200)
+	var out struct {
+		Statement *struct{} `json:"statement"`
+		Provider  *struct {
+			Name     string `json:"name"`
+			Payments int    `json:"payments"`
+		} `json:"provider"`
+		Plan struct {
+			InCents  int64 `json:"inCents"`
+			FeeCents int64 `json:"feeCents"`
+		} `json:"plan"`
+		Outcome *struct {
+			Payments map[string]struct{ N int } `json:"payments"`
+		} `json:"outcome"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Statement != nil || out.Provider == nil || out.Provider.Name != "ePassi" || out.Provider.Payments != 1 ||
+		out.Plan.InCents != 2000 || out.Plan.FeeCents != 127 || out.Outcome.Payments["member"].N != 1 {
+		t.Errorf("%s", rec.Body)
+	}
+	// Credited the gross: 20 against February's and March's 20 each.
+	if m := decode[memberJSON](t, get(h, jkl, "/api/members/1")); m.BalanceCents != -2000 {
+		t.Errorf("member 1 balance %d", m.BalanceCents)
 	}
 }
