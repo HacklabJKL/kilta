@@ -21,10 +21,16 @@ type BoardView struct {
 	Today    date.Date
 	Details  DetailsForm
 	Charges  []Option // recurring charges still running
-	Accounts []Option // the other side of an adjustment
+	Accounts []Option // the other side of the treasurer's own entry
 	Invoices []Option // open invoices, for a payment
-	Entries  []Option // entries that can still be reversed, newest first
 	History  []HistoryLine
+	// The lines of the statement a task acts on, picked with ?entry=, or
+	// the invoice, picked with ?invoice=.
+	Picked        []LedgerLine
+	PickedInvoice *InvoiceLine
+	Members       []Option // whom a payment can be moved to
+	// Payments waiting in suspense for someone to say whose they are.
+	Unmatched []UnmatchedLine
 }
 
 // DetailsForm is a member's details as the form shows them.
@@ -80,7 +86,7 @@ templ formStyles() {
 				:scope.task h2 { margin: 0 0 0.75rem; }
 				form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: 0.75rem 1rem; margin: 0.8rem 0 0.4rem; }
 				label { display: flex; flex-direction: column; font-size: 0.8rem; color: var(--soft); gap: 0.2rem; }
-				label.wide, p.help, .actions { grid-column: 1 / -1; }
+				label.wide, p.help, .actions, form > .wide { grid-column: 1 / -1; }
 				.actions { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; }
 				input, select, textarea {
 					font: inherit; font-size: 0.95rem; color: var(--ink); background: var(--bg);
@@ -96,6 +102,17 @@ templ formStyles() {
 					border-radius: 5px; padding: 0.6rem 1rem; margin: 1rem 0;
 				}
 				td.detail { font-family: var(--mono); font-size: 0.8rem; word-break: break-word; }
+				.picked table { min-width: 0; }
+				.picked td, .picked th { padding: 0.45rem 0.75rem; }
+				fieldset.pick { border: 1px solid var(--rule); border-radius: 5px; padding: 0; margin: 0; background: var(--bg); }
+				fieldset.pick label {
+					flex-direction: row; gap: 0.6rem; align-items: baseline; font-size: 0.93rem; color: var(--ink);
+					padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--rule); cursor: pointer;
+				}
+				fieldset.pick label:last-of-type { border-bottom: 0; }
+				fieldset.pick label:has(input:checked) { background: var(--card); box-shadow: inset 3px 0 var(--accent); }
+				fieldset.pick small { display: block; color: var(--soft); }
+				a.quiet { color: var(--soft); }
 			}
 		</style>
 	}
@@ -163,49 +180,19 @@ templ formActions(label string, cancel string) {
 templ paymentForm(b BoardView) {
 	<form method="post" action={ templ.SafeURL(memberPath(b.ID, "payment")) }>
 		<label>{ i18n.T(ctx).Amount }@moneyInput("amount", true)</label>
-		<label>{ i18n.T(ctx).Date }@dateInput("date", string(b.Today))</label>
-		<label>{ i18n.T(ctx).Description }<input name="description" placeholder={ i18n.T(ctx).PaymentPlaceholder }/></label>
+		<label>{ i18n.T(ctx).ReceivedOn }@dateInput("date", string(b.Today))</label>
+		<label>{ i18n.T(ctx).How }<input name="description" placeholder={ i18n.T(ctx).PaymentPlaceholder }/></label>
 		if len(b.Invoices) > 0 {
 			<label>
-				{ i18n.T(ctx).Invoice }
+				{ i18n.T(ctx).WhatItPays }
 				<select name="invoice">
 					<option value="">{ i18n.T(ctx).NoInvoice }</option>
 					@optionList(b.Invoices)
 				</select>
 			</label>
 		}
+		<p class="help">{ i18n.T(ctx).PaymentHelp }</p>
 		@formActions(i18n.T(ctx).RecordPayment, MemberPath(b.ID))
-	</form>
-}
-
-templ adjustmentForm(b BoardView) {
-	<form method="post" action={ templ.SafeURL(memberPath(b.ID, "adjustment")) }>
-		<p class="help">{ i18n.T(ctx).AdjustmentHelp }</p>
-		<label>{ i18n.T(ctx).Amount }@moneyInput("amount", true)</label>
-		<label>{ i18n.T(ctx).Date }@dateInput("date", string(b.Today))</label>
-		<label>{ i18n.T(ctx).Description }<input name="description" required/></label>
-		<label>
-			{ i18n.T(ctx).OtherAccount }
-			<select name="account">
-				@optionList(b.Accounts)
-			</select>
-		</label>
-		@formActions(i18n.T(ctx).Save, MemberPath(b.ID))
-	</form>
-}
-
-templ reverseForm(b BoardView) {
-	<form method="post" action={ templ.SafeURL(memberPath(b.ID, "reverse")) }>
-		<p class="help">{ i18n.T(ctx).ReverseHelp }</p>
-		<label class="wide">
-			{ i18n.T(ctx).Entry }
-			<select name="entry" required>
-				@optionList(b.Entries)
-			</select>
-		</label>
-		<label>{ i18n.T(ctx).Date }@dateInput("date", string(b.Today))</label>
-		<label>{ i18n.T(ctx).Reason }<input name="description"/></label>
-		@formActions(i18n.T(ctx).ReverseEntry, MemberPath(b.ID))
 	</form>
 }
 

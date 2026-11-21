@@ -55,6 +55,16 @@ their lines on the member receivables account.
   everything else pays the oldest open debts first, invoiced or not, and what
   is left is credit for later. Paying an invoice that credit had already
   covered just moves that credit on, so nothing is lost or counted twice.
+  An entry and the entry that reverses it cancel out before anything is
+  allocated or added up, so an undone fee is not "paid" by its reversal and
+  an undone payment is not a new debt.
+- **Corrections say what they are about**: a discount or write-off on a
+  fee, a refund of a payment, a payment moved to the member it belonged to
+  and a match out of suspense record the entry they concern
+  (`relates_to_id`), and are set against it, so writing off March settles
+  March rather than the oldest debt. Which way an adjustment goes and the
+  account on its other side follow from its intent (discount, extra charge,
+  write-off, refund), so the board never picks an account.
 
 Posting the recurring charges that have fallen due is **accrual**. It never
 looks at when it last ran: it works out every period that should have been
@@ -75,6 +85,16 @@ member's history. Changes to details, status and fees raise the member's
 `version`; a form or an API call that sends the version it read
 (`If-Match: "4"`) is refused with nothing changed if someone else got there
 first. Ledger entries only append, so they neither check nor raise it.
+
+On the member page the money reads like a bank statement, without
+bookkeeping words: "Owes €60.00, unpaid since 1 Sep", lines that name
+themselves ("Membership fee · November 2026", "Payment received") with the
+balance after each in words. The board acts on the things themselves: picks
+fees on the statement to cancel, write off or discount; refunds, undoes or
+moves a payment from its own line; cancels or writes off what is open on an
+invoice; and matches a payment the bank import could not place. An extra
+charge, a payment by hand and the treasurer's own entry (picking the
+account) are the only free-standing money actions.
 
 Kilta keeps the member-related books, not a lab's whole accounting: no VAT,
 no closing of financial years. The journal is meant to be exported to the

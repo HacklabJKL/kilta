@@ -1,0 +1,440 @@
+package views
+
+import (
+	"context"
+	"strconv"
+	"strings"
+
+	"github.com/HacklabJKL/kilta/internal/i18n"
+	"github.com/HacklabJKL/kilta/internal/money"
+)
+
+// taskTitle is the heading over a task's form.
+func taskTitle(ctx context.Context, do string) string {
+	t := i18n.T(ctx)
+	switch do {
+	case DoPayment:
+		return t.RecordPaymentByHand
+	case DoCharge:
+		return t.TaskCharge
+	case DoOther:
+		return t.TaskOther
+	case DoMatch:
+		return t.TaskMatch
+	case DoCancel:
+		return t.TaskCancelFees
+	case DoWriteOff:
+		return t.TaskWriteOffFees
+	case DoDiscount:
+		return t.TaskDiscount
+	case DoRefund:
+		return t.TaskRefund
+	case DoUndo:
+		return t.TaskUndo
+	case DoMove:
+		return t.TaskMove
+	case DoCancelInvoice:
+		return t.TaskCancelInvoice
+	case DoWriteOffInvoice:
+		return t.TaskWriteOffInvoice
+	case DoStatus:
+		return t.ChangeStatus
+	case DoFee:
+		return t.ChangeFee
+	case DoDetails:
+		return t.EditDetails
+	case DoCredential:
+		return t.AddCredential
+	case DoCapability:
+		return t.GrantCapability
+	}
+	return ""
+}
+
+func anyCharge(lines []LedgerLine) bool {
+	for _, l := range lines {
+		if l.Charge {
+			return true
+		}
+	}
+	return false
+}
+
+// pickedAmount is what a task on charges would take off one: everything
+// left of it, or for a write-off what is still owed.
+func pickedAmount(do string, l LedgerLine) money.Cents {
+	if do == DoWriteOff {
+		return l.Owed
+	}
+	if do == DoRefund || do == DoMove {
+		return l.Left
+	}
+	if do == DoUndo {
+		return max(l.Amount, -l.Amount)
+	}
+	return -l.Left
+}
+
+func pickedTotal(do string, lines []LedgerLine) money.Cents {
+	var total money.Cents
+	for _, l := range lines {
+		total += pickedAmount(do, l)
+	}
+	return total
+}
+
+func lineURL(m MemberView, do string, entry int64) string {
+	return m.doURL(do) + "&entry=" + strconv.FormatInt(entry, 10)
+}
+
+// moneyHeadline says in the summary who owes whom.
+templ moneyHeadline(m MemberView) {
+	<div class="balance">
+		switch {
+			case m.Money.Balance < 0:
+				<span>
+					if m.Board != nil {
+						{ i18n.T(ctx).Owes }
+					} else {
+						{ i18n.T(ctx).YouOwe }
+					}
+				</span>
+				<strong class="debt">{ i18n.Euros(ctx, -m.Money.Balance) }</strong>
+			case m.Money.Balance > 0:
+				<span>
+					if m.Board != nil {
+						{ i18n.T(ctx).PaidAhead }
+					} else {
+						{ i18n.T(ctx).YouPaidAhead }
+					}
+				</span>
+				<strong class="credit">{ i18n.Euros(ctx, m.Money.Balance) }</strong>
+			default:
+				<strong class="paid">✓ { i18n.T(ctx).AllPaid }</strong>
+		}
+	</div>
+}
+
+var statementStyle = templ.NewOnceHandle()
+
+templ statementStyles() {
+	@statementStyle.Once() {
+		<style>
+			@scope (.statement) {
+				ol { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--rule); border-radius: 5px; }
+				li {
+					display: grid; grid-template-columns: 6.4rem minmax(0, 1fr) auto 8.5rem; gap: 0.1rem 1rem;
+					align-items: baseline; padding: 0.6rem 0.95rem; border-bottom: 1px solid var(--rule);
+				}
+				ol.board li { grid-template-columns: 1.2rem 6.4rem minmax(0, 1fr) auto 8.5rem; padding-left: 0.7rem; }
+				li:last-child { border-bottom: 0; }
+				input[type=checkbox] { margin: 0; width: 1.05rem; height: 1.05rem; accent-color: var(--accent); align-self: center; }
+				.d { color: var(--soft); font-size: 0.88rem; white-space: nowrap; }
+				.w small { display: block; color: var(--soft); font-size: 0.82rem; line-height: 1.45; }
+				.a { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+				.in .a { color: var(--credit); font-weight: 600; }
+				.b { text-align: right; color: var(--soft); font-size: 0.82rem; white-space: nowrap; }
+				.undone .t, .undone .a { text-decoration: line-through; color: var(--soft); font-weight: 400; }
+				.unpaid { color: var(--debt); font-weight: 600; }
+				.acts { display: flex; flex-wrap: wrap; gap: 0 0.9rem; font-size: 0.85rem; margin-top: 0.1rem; }
+				.bulk {
+					display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.6rem;
+					font-size: 0.9rem; color: var(--soft);
+				}
+				button {
+					font: inherit; font-size: 0.88rem; padding: 0.25rem 0.8rem; border-radius: 5px; cursor: pointer;
+					border: 1px solid var(--accent); background: var(--card); color: var(--accent);
+				}
+				button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+				@media (max-width: 40rem) {
+					li { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "w a" "d b"; padding: 0.6rem 0.75rem; }
+					ol.board li { grid-template-columns: 1.2rem minmax(0, 1fr) auto; grid-template-areas: "c w a" "c d b"; padding-left: 0.6rem; }
+					li > :first-child:is(input, .c) { grid-area: c; }
+					.w { grid-area: w; } .a { grid-area: a; } .d { grid-area: d; } .b { grid-area: b; }
+				}
+			}
+		</style>
+	}
+}
+
+// statement is the member's account as a bank statement: newest first, each
+// line naming itself, the balance after it said in words. For the board,
+// fees can be picked to act on together, and payments and corrections have
+// their own actions.
+templ statement(m MemberView, lines []LedgerLine) {
+	@statementStyles()
+	<div class="statement">
+		if len(lines) == 0 {
+			<div class="empty">{ i18n.T(ctx).NoLedgerEntries }</div>
+		} else if m.Board != nil {
+			<form method="get" action={ templ.SafeURL(MemberPath(m.ID)) }>
+				@statementLines(m, lines)
+				if anyCharge(lines) {
+					<div class="bulk" role="group" aria-label={ i18n.T(ctx).WithSelected }>
+						<span>{ i18n.T(ctx).WithSelected }</span>
+						<button type="submit" name="do" value={ DoCancel }>{ i18n.T(ctx).CancelAction }</button>
+						<button type="submit" name="do" value={ DoWriteOff }>{ i18n.T(ctx).WriteOffAction }</button>
+						<button type="submit" name="do" value={ DoDiscount }>{ i18n.T(ctx).DiscountAction }</button>
+					</div>
+				}
+			</form>
+		} else {
+			@statementLines(m, lines)
+		}
+	</div>
+}
+
+templ statementLines(m MemberView, lines []LedgerLine) {
+	<ol class={ templ.KV("board", m.Board != nil) }>
+		for _, l := range lines {
+			<li class={ templ.KV("in", l.Amount > 0), templ.KV("undone", l.Undone) }>
+				if m.Board != nil {
+					if l.Charge {
+						<input type="checkbox" name="entry" value={ strconv.FormatInt(l.Entry, 10) } aria-label={ i18n.T(ctx).SelectLine(l.Title(ctx)) }/>
+					} else {
+						<span class="c"></span>
+					}
+				}
+				<span class="d">{ i18n.Date(ctx, l.Date) }</span>
+				<span class="w">
+					<span class="t">{ l.Title(ctx) }</span>
+					if details := l.Details(ctx); len(details) > 0 || (l.Owed > 0 && !l.Undone) {
+						<small>
+							{ strings.Join(details, " · ") }
+							if l.Owed > 0 && !l.Undone {
+								if len(details) > 0 {
+									·
+								}
+								if l.Owed < -l.Amount {
+									<span class="unpaid">{ i18n.T(ctx).UnpaidPart(i18n.Money(ctx, l.Owed)) }</span>
+								} else {
+									<span class="unpaid">{ i18n.T(ctx).Unpaid }</span>
+								}
+							}
+						</small>
+					}
+					if m.Board != nil && (l.Payment || l.Undoable) {
+						<span class="acts">
+							if l.Payment {
+								<a href={ templ.SafeURL(lineURL(m, DoRefund, l.Entry)) }>{ i18n.T(ctx).RefundAction }</a>
+								<a href={ templ.SafeURL(lineURL(m, DoMove, l.Entry)) }>{ i18n.T(ctx).WrongMember }</a>
+							}
+							if l.Undoable {
+								<a href={ templ.SafeURL(lineURL(m, DoUndo, l.Entry)) }>{ i18n.T(ctx).UndoAction }</a>
+							}
+						</span>
+					}
+				</span>
+				<span class="a">{ i18n.Signed(ctx, l.Amount) }</span>
+				<span class="b">{ balanceWords(ctx, l.After) }</span>
+			</li>
+		}
+	</ol>
+}
+
+// picked lists the lines a task acts on, with what it would take off each.
+templ picked(do string, lines []LedgerLine) {
+	<div class="scroll picked">
+		<table>
+			<tbody>
+				for _, l := range lines {
+					<tr>
+						<td class="muted">
+							<input type="hidden" name="entry" value={ strconv.FormatInt(l.Entry, 10) }/>
+							{ i18n.Date(ctx, l.Date) }
+						</td>
+						<td>
+							{ l.Title(ctx) }
+							if l.About != "" {
+								<span class="muted">· { i18n.T(ctx).About(l.About) }</span>
+							}
+						</td>
+						<td class="num">{ i18n.Money(ctx, pickedAmount(do, l)) }</td>
+					</tr>
+				}
+				if len(lines) > 1 && do != DoDiscount {
+					<tr>
+						<td></td>
+						<th>{ i18n.T(ctx).Total }</th>
+						<td class="num"><strong>{ i18n.Money(ctx, pickedTotal(do, lines)) }</strong></td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+}
+
+templ reasonAndDate(b BoardView) {
+	<label>{ i18n.T(ctx).Reason }<input name="description"/></label>
+	<label>{ i18n.T(ctx).Date }@dateInput("date", string(b.Today))</label>
+}
+
+// chargesForm cancels, writes off or gives a discount on the fees picked on
+// the statement.
+templ chargesForm(m MemberView, b BoardView) {
+	switch m.Do {
+		case DoCancel:
+			<p class="help">{ i18n.T(ctx).CancelFeesHelp }</p>
+		case DoWriteOff:
+			<p class="help">{ i18n.T(ctx).WriteOffFeesHelp }</p>
+		case DoDiscount:
+			<p class="help">{ i18n.T(ctx).DiscountHelp }</p>
+	}
+	if len(b.Picked) > 0 {
+		<form method="post" action={ templ.SafeURL(memberPath(b.ID, "charges")) }>
+			<input type="hidden" name="do" value={ m.Do }/>
+			<div class="wide">
+				@picked(m.Do, b.Picked)
+			</div>
+			if m.Do == DoDiscount {
+				<label>{ i18n.T(ctx).DiscountEach }@moneyInput("amount", true)</label>
+				<label>
+					<span class="sr">{ i18n.T(ctx).DiscountEach }</span>
+					<select name="unit">
+						<option value="euros">{ i18n.T(ctx).EurosEach }</option>
+						<option value="percent">{ i18n.T(ctx).Percent }</option>
+					</select>
+				</label>
+			}
+			@reasonAndDate(b)
+			@formActions(taskTitle(ctx, m.Do), MemberPath(b.ID))
+		</form>
+	}
+}
+
+// lineForm refunds, undoes or moves the one line picked on the statement.
+templ lineForm(m MemberView, b BoardView) {
+	switch m.Do {
+		case DoRefund:
+			<p class="help">{ i18n.T(ctx).RefundHelp }</p>
+		case DoUndo:
+			<p class="help">{ i18n.T(ctx).UndoHelp }</p>
+		case DoMove:
+			<p class="help">{ i18n.T(ctx).MoveHelp }</p>
+	}
+	if len(b.Picked) == 1 {
+		<form method="post" action={ templ.SafeURL(memberPath(b.ID, map[string]string{DoRefund: "refund", DoUndo: "reverse", DoMove: "move"}[m.Do])) }>
+			<div class="wide">
+				@picked(m.Do, b.Picked)
+			</div>
+			if m.Do == DoRefund {
+				<label>
+					{ i18n.T(ctx).Amount }
+					<input type="text" name="amount" inputmode="decimal" autocomplete="off" required value={ i18n.Money(ctx, b.Picked[0].Left) }/>
+				</label>
+				<p class="help">{ i18n.T(ctx).AtMost(i18n.Money(ctx, b.Picked[0].Left)) }</p>
+			}
+			if m.Do == DoMove {
+				<label class="wide">
+					{ i18n.T(ctx).MoveTo }
+					<select name="to" required>
+						<option value=""></option>
+						@optionList(b.Members)
+					</select>
+				</label>
+			}
+			@reasonAndDate(b)
+			@formActions(taskTitle(ctx, m.Do), MemberPath(b.ID))
+		</form>
+	}
+}
+
+// invoiceForm cancels or writes off what is open on an invoice.
+templ invoiceForm(m MemberView, b BoardView) {
+	if m.Do == DoCancelInvoice {
+		<p class="help">{ i18n.T(ctx).CancelInvoiceHelp }</p>
+	} else {
+		<p class="help">{ i18n.T(ctx).WriteOffInvoiceHelp }</p>
+	}
+	if inv := b.PickedInvoice; inv != nil {
+		<form method="post" action={ templ.SafeURL(memberPath(b.ID, "invoice")) }>
+			<input type="hidden" name="do" value={ m.Do }/>
+			<input type="hidden" name="invoice" value={ strconv.FormatInt(inv.ID, 10) }/>
+			<div class="wide scroll picked">
+				<table>
+					<tbody>
+						<tr>
+							<td>{ i18n.T(ctx).Invoice } { strconv.FormatInt(inv.ID, 10) }</td>
+							<td class="muted">{ i18n.T(ctx).Due } { i18n.Date(ctx, inv.DueOn) }</td>
+							<td class="num">{ i18n.T(ctx).StillToPay } { i18n.Money(ctx, inv.Open) }</td>
+						</tr>
+					</tbody>
+				</table>
+			</div>
+			@reasonAndDate(b)
+			@formActions(taskTitle(ctx, m.Do), MemberPath(b.ID))
+		</form>
+	}
+}
+
+// chargeForm adds something extra to pay.
+templ chargeForm(b BoardView) {
+	<form method="post" action={ templ.SafeURL(memberPath(b.ID, "charge")) }>
+		<p class="help">{ i18n.T(ctx).ChargeHelp }</p>
+		<label>{ i18n.T(ctx).Amount }@moneyInput("amount", true)</label>
+		<label>{ i18n.T(ctx).Date }@dateInput("date", string(b.Today))</label>
+		<label class="wide">{ i18n.T(ctx).WhatFor }<input name="description" required placeholder={ i18n.T(ctx).ChargePlaceholder }/></label>
+		@formActions(i18n.T(ctx).Save, MemberPath(b.ID))
+	</form>
+}
+
+// otherForm is the treasurer's way to post what no task fits, picking the
+// account on the other side.
+templ otherForm(b BoardView) {
+	<form method="post" action={ templ.SafeURL(memberPath(b.ID, "adjustment")) }>
+		<p class="help">{ i18n.T(ctx).AdjustmentHelp }</p>
+		<label>{ i18n.T(ctx).Amount }@moneyInput("amount", true)</label>
+		<label>{ i18n.T(ctx).Date }@dateInput("date", string(b.Today))</label>
+		<label>{ i18n.T(ctx).Description }<input name="description" required/></label>
+		<label>
+			{ i18n.T(ctx).OtherAccount }
+			<select name="account">
+				@optionList(b.Accounts)
+			</select>
+		</label>
+		@formActions(i18n.T(ctx).Save, MemberPath(b.ID))
+	</form>
+}
+
+// matchForm lists the payments nobody could place, to pick this member's.
+templ matchForm(b BoardView) {
+	<p class="help">{ i18n.T(ctx).MatchHelp }</p>
+	if len(b.Unmatched) == 0 {
+		<div class="empty">{ i18n.T(ctx).NoUnmatched }</div>
+	} else {
+		<form method="post" action={ templ.SafeURL(memberPath(b.ID, "match")) }>
+			<fieldset class="wide pick">
+				<legend class="sr">{ i18n.T(ctx).TaskMatch }</legend>
+				for _, u := range b.Unmatched {
+					<label>
+						<input type="radio" name="entry" value={ strconv.FormatInt(u.Entry, 10) } required/>
+						<span>
+							<strong>{ i18n.Money(ctx, u.Amount) }</strong> · { i18n.Date(ctx, u.Date) }
+							if u.Payer != "" {
+								· { u.Payer }
+							}
+							<small>
+								if u.Message != "" {
+									{ i18n.T(ctx).BankMessage }: “{ u.Message }”
+								}
+								if u.Refer != "" {
+									<span class="ref">{ u.Refer }</span>
+								}
+							</small>
+						</span>
+					</label>
+				}
+			</fieldset>
+			if len(b.Invoices) > 0 {
+				<label>
+					{ i18n.T(ctx).WhatItPays }
+					<select name="invoice">
+						<option value="">{ i18n.T(ctx).NoInvoice }</option>
+						@optionList(b.Invoices)
+					</select>
+				</label>
+			}
+			@formActions(i18n.T(ctx).ItIsTheirs, MemberPath(b.ID))
+		</form>
+	}
+}

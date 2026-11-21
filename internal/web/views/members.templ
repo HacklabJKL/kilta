@@ -18,16 +18,21 @@ type MemberRow struct {
 	Status     membership.Status
 	Fee        money.Cents
 	Balance    money.Cents
-	MonthsOwed int
-	ChargedTo  *date.Period // nil if never charged
+	// The day the oldest debt still open was charged; empty if none is.
+	UnpaidSince date.Date
+	// Nothing owed is due yet: all of it is on invoices with a later due day.
+	NotDueYet bool
+	// The last month the fees are paid for; empty if none ever was.
+	PaidThrough date.Period
 }
 
 // MemberSummary is the figures above the member list.
 type MemberSummary struct {
-	Count       int
-	Monthly     money.Cents // what comes in if every active member pays
-	InDebt      int
-	Outstanding money.Cents
+	Count     int
+	Monthly   money.Cents // what comes in if every active member pays
+	OweMoney  int         // members who owe anything
+	Owed      money.Cents // what they owe in all
+	PaidAhead money.Cents // credit members have for coming fees
 }
 
 templ MembersPage(rows []MemberRow, sum MemberSummary) {
@@ -36,8 +41,9 @@ templ MembersPage(rows []MemberRow, sum MemberSummary) {
 		@Stats(
 			Stat{Label: i18n.T(ctx).Members, Value: strconv.Itoa(sum.Count)},
 			Stat{Label: i18n.T(ctx).FeesPerMonth, Value: i18n.Money(ctx, sum.Monthly)},
-			Stat{Label: i18n.T(ctx).InDebt, Value: strconv.Itoa(sum.InDebt)},
-			Stat{Label: i18n.T(ctx).Outstanding, Value: i18n.Money(ctx, sum.Outstanding), Class: SignClass(sum.Outstanding)},
+			Stat{Label: i18n.T(ctx).OweMoney, Value: strconv.Itoa(sum.OweMoney)},
+			Stat{Label: i18n.T(ctx).OwedToLab, Value: i18n.Money(ctx, sum.Owed), Class: SignClass(-sum.Owed)},
+			Stat{Label: i18n.T(ctx).PaidAheadTotal, Value: i18n.Money(ctx, sum.PaidAhead), Class: SignClass(sum.PaidAhead)},
 		)
 		if len(rows) == 0 {
 			<div class="empty">{ i18n.T(ctx).NoMembers }</div>
@@ -54,10 +60,10 @@ templ memberTable(rows []MemberRow) {
 				<tr>
 					<th>{ i18n.T(ctx).Name }</th>
 					<th>{ i18n.T(ctx).Reference }</th>
-					<th>{ i18n.T(ctx).Fee }</th>
-					<th>{ i18n.T(ctx).Balance }</th>
-					<th>{ i18n.T(ctx).MonthsOwed }</th>
-					<th>{ i18n.T(ctx).ChargedTo }</th>
+					<th class="num">{ i18n.T(ctx).Fee }</th>
+					<th class="num">{ i18n.T(ctx).Owes }</th>
+					<th>{ i18n.T(ctx).UnpaidSince }</th>
+					<th>{ i18n.T(ctx).PaidThrough }</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -74,17 +80,29 @@ templ memberTable(rows []MemberRow) {
 						</td>
 						<td class="ref">{ r.Reference }</td>
 						<td class="num">{ i18n.Money(ctx, r.Fee) }</td>
-						@Money(r.Balance)
-						<td class="num">
-							if r.MonthsOwed > 0 {
-								{ strconv.Itoa(r.MonthsOwed) }
+						switch {
+							case r.Status == membership.Applicant && r.Balance == 0:
+								<td class="num muted">—</td>
+							case r.Balance < 0:
+								<td class="num debt">{ i18n.Money(ctx, -r.Balance) }</td>
+							case r.Balance > 0:
+								<td class="num credit">{ i18n.T(ctx).AheadAfter(i18n.Money(ctx, r.Balance)) }</td>
+							default:
+								<td class="num muted" style="font-family: inherit">{ i18n.T(ctx).PaidUp }</td>
+						}
+						<td>
+							if r.UnpaidSince != "" {
+								{ i18n.Date(ctx, r.UnpaidSince) }
+								if r.NotDueYet {
+									<span class="muted">· { i18n.T(ctx).NotDueYet }</span>
+								}
 							} else {
-								—
+								<span class="muted">—</span>
 							}
 						</td>
 						<td class="muted">
-							if r.ChargedTo != nil {
-								{ i18n.Period(ctx, *r.ChargedTo) }
+							if r.PaidThrough != "" {
+								{ i18n.Period(ctx, r.PaidThrough) }
 							} else {
 								—
 							}

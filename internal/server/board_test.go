@@ -32,10 +32,14 @@ func TestTheBoardManagesAMemberWithForms(t *testing.T) {
 	// sign-on sections.
 	forms := strings.Count(page, `method="post" action="/members/1/`)
 	for do, want := range map[string]string{
-		"payment": `action="/members/1/payment"`, "adjustment": `action="/members/1/adjustment"`,
-		"reverse": `action="/members/1/reverse"`, "status": `action="/members/1/status"`,
+		"payment": `action="/members/1/payment"`, "charge": `action="/members/1/charge"`,
+		"other": `action="/members/1/adjustment"`, "status": `action="/members/1/status"`,
 		"fee": `action="/members/1/fee"`, "details": `action="/members/1/details"`,
+		"cancel&entry=1": `action="/members/1/charges"`, "undo&entry=1": "",
 	} {
+		if want == "" {
+			continue
+		}
 		page := get(h, jkl, "/members/1?do="+do).Body.String()
 		if !strings.Contains(page, want) || strings.Count(page, `method="post" action="/members/1/`) != forms+1 {
 			t.Errorf("?do=%s should show its form and no other", do)
@@ -75,9 +79,9 @@ func TestTheBoardManagesAMemberWithForms(t *testing.T) {
 	}
 	// A refused form is shown again, open, saying why; links on it still
 	// lead to the member's page, not to where the form was posted.
-	rec = postForm(h, jkl, "/members/1/adjustment", url.Values{"amount": {"abc"}, "description": {"x"}})
+	rec = postForm(h, jkl, "/members/1/charge", url.Values{"amount": {"abc"}, "description": {"x"}})
 	if body := rec.Body.String(); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(body, `role="alert"`) ||
-		!strings.Contains(body, `action="/members/1/adjustment"`) || !strings.Contains(body, `href="/members/1?do=fee"`) {
+		!strings.Contains(body, `action="/members/1/charge"`) || !strings.Contains(body, `href="/members/1?do=fee"`) {
 		t.Errorf("a bad amount: %d", rec.Code)
 	}
 
@@ -98,11 +102,11 @@ func TestTheBoardManagesAMemberWithForms(t *testing.T) {
 		t.Errorf("after the forms: %+v", m)
 	}
 	page = get(h, jkl, "/members/1/history").Body.String()
-	if !strings.Contains(page, "Developer") || !strings.Contains(page, "Peruminen") {
+	if !strings.Contains(page, "Developer") || !strings.Contains(page, "Kumoaminen") {
 		t.Error("the history should show who reversed what")
 	}
 	page = get(h, jkl, "/members/1/ledger").Body.String()
-	for _, want := range []string{"Laskutettu yhteensä", "Käteinen", "Väärä jäsen"} {
+	for _, want := range []string{"Liittymisestä asti", "Käteinen", "Väärä jäsen", "Kumottu: Maksu saapunut"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the ledger page lacks %s", want)
 		}
@@ -132,7 +136,8 @@ func TestOnlyTheBoardSeesOrPostsTheForms(t *testing.T) {
 	if _, page := fetch(t, c, w.jklURL+"/members/1?do=payment"); strings.Contains(page, `action="/members/1/payment"`) {
 		t.Error("?do= opened one of the board's forms for a member")
 	}
-	if res, page := fetch(t, c, w.jklURL+"/members/1/ledger"); res.StatusCode != 200 || !strings.Contains(page, "Ledger") {
+	if res, page := fetch(t, c, w.jklURL+"/members/1/ledger"); res.StatusCode != 200 || !strings.Contains(page, "Transactions") ||
+		strings.Contains(page, `name="entry"`) || strings.Contains(page, "do=refund") {
 		t.Errorf("a member's own ledger page: %d", res.StatusCode)
 	}
 	for _, path := range []string{"/members/1/history", "/members/2/ledger"} {
@@ -143,7 +148,9 @@ func TestOnlyTheBoardSeesOrPostsTheForms(t *testing.T) {
 	if res, _ := fetch(t, c, w.jklURL+"/members/new"); res.StatusCode != http.StatusNotFound {
 		t.Errorf("a member opened the new member form: %d", res.StatusCode)
 	}
-	for _, path := range []string{"/members", "/members/1/payment", "/members/1/details", "/members/1/status", "/members/1/fee", "/members/1/adjustment", "/members/1/reverse"} {
+	for _, path := range []string{"/members", "/members/1/payment", "/members/1/details", "/members/1/status", "/members/1/fee",
+		"/members/1/adjustment", "/members/1/reverse", "/members/1/charge", "/members/1/charges", "/members/1/refund",
+		"/members/1/move", "/members/1/invoice", "/members/1/match"} {
 		req, _ := http.NewRequest("POST", w.jklURL+path, strings.NewReader("amount=100&lastName=X"))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.Header.Set("Sec-Fetch-Site", "same-origin")

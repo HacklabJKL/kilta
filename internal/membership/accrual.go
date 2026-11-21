@@ -136,18 +136,6 @@ func MonthlyFee(recurring []Recurring, d date.Date) money.Cents {
 	return total
 }
 
-// MonthsOwed is how many months of fees a debt amounts to, rounded up, so a
-// debt of 95 at a fee of 10 is 10 months rather than 9. The old summary
-// truncated, and understated every part month, including at the reminder
-// threshold.
-func MonthsOwed(balance, monthlyFee money.Cents) int {
-	if monthlyFee == 0 || balance >= 0 {
-		return 0
-	}
-	debt, fee := abs(balance), abs(monthlyFee)
-	return int((debt + fee - 1) / fee)
-}
-
 func abs(c money.Cents) money.Cents {
 	if c < 0 {
 		return -c

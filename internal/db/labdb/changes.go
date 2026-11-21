@@ -409,13 +409,23 @@ func pickCharge(charges []RecurringCharge, f FeeChange) (*RecurringCharge, error
 // Adjustment corrects a member's account by hand. From the member's side, as
 // their balance reads: a positive amount is in their favour (a credit, say a
 // discount or a write-off), a negative one adds to what they owe.
+//
+// With an Intent, the amount is given as a positive number and the intent
+// says which way it goes and, unless AccountID is set, the account on the
+// other side.
 type Adjustment struct {
 	Date   date.Date
 	Amount money.Cents
-	// The other side of the entry; membership income if zero. A write-off
-	// goes to credit losses.
+	Intent Intent
+	// The other side of the entry; by the intent, or membership income, if
+	// zero.
 	AccountID   int64
 	Description string
+	// What it is about, if anything: the charge a discount is on, the
+	// payment a refund gives back. Must be on the member's account.
+	RelatesTo int64
+	// The invoice it is on, if any: a write-off of what is open on it.
+	InvoiceID int64
 	// Optional, as for a payment: with an id, the same adjustment is only
 	// ever recorded once.
 	Source, SourceID string
@@ -436,8 +446,40 @@ func PostAdjustment(ctx context.Context, q *Queries, memberID int64, a Adjustmen
 		return 0, false, err
 	}
 	other := a.AccountID
+	if a.Intent != "" {
+		role, favour, ok := a.Intent.posting()
+		if !ok {
+			return 0, false, invalid("there is no adjustment %q", a.Intent)
+		}
+		if a.Amount < 0 {
+			return 0, false, invalid("give the amount of a %s without a sign", a.Intent)
+		}
+		if !favour {
+			a.Amount = -a.Amount
+		}
+		if other == 0 {
+			other = accounts[role]
+		}
+	}
 	if other == 0 {
 		other = accounts[ledger.MembershipIncome]
+	}
+	if a.RelatesTo != 0 {
+		touches, err := q.EntryTouchesMember(ctx, EntryTouchesMemberParams{EntryID: a.RelatesTo, MemberID: memberID})
+		if err != nil {
+			return 0, false, err
+		}
+		if touches == 0 {
+			return 0, false, invalid("entry %d is not on this member's account", a.RelatesTo)
+		}
+	}
+	if a.InvoiceID != 0 {
+		inv, err := q.GetInvoice(ctx, a.InvoiceID)
+		if errors.Is(err, sql.ErrNoRows) || (err == nil && inv.MemberID != memberID) {
+			return 0, false, invalid("the member has no invoice %d", a.InvoiceID)
+		} else if err != nil {
+			return 0, false, err
+		}
 	}
 	if other == accounts[ledger.Receivables] {
 		return 0, false, invalid("the other side of an adjustment cannot be member receivables")
@@ -448,7 +490,8 @@ func PostAdjustment(ctx context.Context, q *Queries, memberID int64, a Adjustmen
 	}
 	return Post(ctx, q, ledger.Entry{
 		Date: a.Date, Description: a.Description, Source: a.Source, SourceID: a.SourceID, CreatedBy: a.CreatedBy,
-		Lines: []ledger.Line{receivable.For(memberID), counter},
+		RelatesTo: a.RelatesTo,
+		Lines:     []ledger.Line{receivable.For(memberID).On(a.InvoiceID), counter},
 	})
 }
 

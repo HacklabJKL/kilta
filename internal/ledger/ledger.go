@@ -64,7 +64,10 @@ type Entry struct {
 	// What the bank said about a payment.
 	Reference, Counterparty, Message string
 	// The entry this one undoes.
-	Reverses  int64
+	Reverses int64
+	// The entry this one is about without undoing it: the fee a discount is
+	// for, the payment a refund gives back.
+	RelatesTo int64
 	CreatedBy string
 }
 

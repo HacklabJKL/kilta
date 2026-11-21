@@ -30,6 +30,7 @@ func Post(ctx context.Context, q *Queries, e ledger.Entry) (id int64, posted boo
 		Counterparty:      optional(e.Counterparty),
 		Message:           optional(e.Message),
 		ReversesID:        optionalID(e.Reverses),
+		RelatesToID:       optionalID(e.RelatesTo),
 		CreatedBy:         optional(e.CreatedBy),
 	})
 	if errors.Is(err, sql.ErrNoRows) {

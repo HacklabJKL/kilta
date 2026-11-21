@@ -150,24 +150,6 @@ func TestMonthlyFee(t *testing.T) {
 	}
 }
 
-func TestMonthsOwedRoundsUp(t *testing.T) {
-	cases := []struct {
-		balance, fee money.Cents
-		want         int
-	}{
-		{money.Euros(-95), money.Euros(10), 10},
-		{money.Euros(-90), money.Euros(10), 9},
-		{0, money.Euros(10), 0},
-		{money.Euros(50), money.Euros(10), 0},
-		{money.Euros(-50), 0, 0},
-	}
-	for _, c := range cases {
-		if got := MonthsOwed(c.balance, c.fee); got != c.want {
-			t.Errorf("MonthsOwed(%d, %d) = %d, want %d", c.balance, c.fee, got, c.want)
-		}
-	}
-}
-
 func TestStatusOf(t *testing.T) {
 	cases := []struct {
 		name      string

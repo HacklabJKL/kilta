@@ -101,6 +101,7 @@ type JournalEntry struct {
 	ReversesID        sql.NullInt64
 	CreatedBy         sql.NullString
 	CreatedAt         timestamp.Time
+	RelatesToID       sql.NullInt64
 }
 
 type JournalLine struct {
