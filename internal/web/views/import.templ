@@ -1,0 +1,252 @@
+package views
+
+import (
+	"encoding/base64"
+	"strconv"
+
+	"github.com/HacklabJKL/kilta/internal/date"
+	"github.com/HacklabJKL/kilta/internal/finance"
+	"github.com/HacklabJKL/kilta/internal/i18n"
+	"github.com/HacklabJKL/kilta/internal/importer"
+)
+
+// The Import page: bank statements, uploaded, reviewed, then imported. The
+// files travel back with the review form, by their place in it; nothing from
+// that form is trusted, every file is read and planned again on import.
+
+// ImportForm is the upload page.
+type ImportForm struct {
+	Formats []string // format ids
+	// The lab's day members are credited from, if set; otherwise the day
+	// the field suggests.
+	Set       *date.Date
+	Suggested date.Date
+	Problem   string
+}
+
+// ImportFile is one recognised file on the review page.
+type ImportFile struct {
+	Index int
+	Name  string
+	Data  []byte
+	Plan  finance.Plan
+}
+
+// ImportUnknown is a file no format took.
+type ImportUnknown struct {
+	Name   string
+	Reason importer.Reason
+}
+
+// ImportReview is the review page.
+type ImportReview struct {
+	Files   []ImportFile
+	Unknown []ImportUnknown
+	// The day the plans were made with: the only one an import uses, so what
+	// is imported is what was reviewed. "" when the lab has none and none was
+	// given.
+	CreditFrom string
+}
+
+// Importable is how many files can be imported.
+func (r ImportReview) Importable() int {
+	n := 0
+	for _, f := range r.Files {
+		if f.Plan.Importable() {
+			n++
+		}
+	}
+	return n
+}
+
+// ImportResult is what importing one file did.
+type ImportResult struct {
+	Name    string
+	OK      bool
+	Message string
+}
+
+func field(name string, i int) string { return name + "_" + strconv.Itoa(i) }
+
+templ importStyles() {
+	<style>
+		@scope (.import) {
+			form.upload { display: grid; gap: 0.9rem; margin: 1rem 0; max-width: 34rem; }
+			label { display: flex; flex-direction: column; font-size: 0.85rem; color: var(--soft); gap: 0.25rem; }
+			input, button { font: inherit; }
+			input[type=date], input[type=file] {
+				color: var(--ink); background: var(--bg); border: 1px solid var(--rule); border-radius: 4px; padding: 0.35rem 0.5rem;
+			}
+			button {
+				justify-self: start; padding: 0.4rem 1rem; border-radius: 5px; cursor: pointer;
+				border: 1px solid var(--accent); background: var(--accent); color: var(--card);
+			}
+			.hint { font-size: 0.85rem; color: var(--soft); margin: 0; }
+			.notice, .card {
+				background: var(--card); border: 1px solid var(--rule); border-radius: 5px; padding: 0.8rem 1rem; margin: 0.8rem 0;
+			}
+			.card.blocked { border-left: 4px solid var(--debt); }
+			.card.ready { border-left: 4px solid var(--accent); }
+			.head { display: flex; gap: 0.6rem; align-items: center; font-weight: 600; }
+			.head .grow { flex: 1; }
+			.chip { font-size: 0.75rem; font-weight: 400; color: var(--soft); border: 1px solid var(--rule); border-radius: 999px; padding: 0 0.6rem; }
+			.facts { display: flex; flex-wrap: wrap; gap: 0.3rem 1.4rem; font-size: 0.9rem; margin: 0.4rem 0; }
+			ul.msgs { margin: 0.4rem 0; padding-left: 1.2rem; font-size: 0.9rem; }
+			ul.blockers { color: var(--debt); }
+			.problem { border: 1px solid var(--debt); color: var(--debt); background: var(--card); border-radius: 5px; padding: 0.6rem 1rem; }
+		}
+	</style>
+}
+
+templ ImportPage(f ImportForm) {
+	@Layout(i18n.B(ctx).Import) {
+		<section class="import">
+			@importStyles()
+			<p>{ i18n.B(ctx).ImportIntro }</p>
+			if f.Problem != "" {
+				<p class="problem">{ f.Problem }</p>
+			}
+			<form class="upload" method="post" action="/import/review" enctype="multipart/form-data">
+				<label>
+					{ i18n.B(ctx).Files }
+					<input type="file" name="files" multiple required/>
+				</label>
+				if f.Set != nil {
+					<p class="hint">{ i18n.B(ctx).CreditFromSet(i18n.Date(ctx, *f.Set)) }</p>
+				} else {
+					<label>
+						{ i18n.B(ctx).CreditFromLabel }
+						<input type="date" name="credit_from" value={ string(f.Suggested) }/>
+					</label>
+					<p class="hint">{ i18n.B(ctx).CreditFromHelp(i18n.Date(ctx, f.Suggested)) }</p>
+				}
+				<button type="submit">{ i18n.B(ctx).ReviewButton }</button>
+			</form>
+			<h2>{ i18n.B(ctx).FormatsHeading }</h2>
+			<ul>
+				for _, id := range f.Formats {
+					<li>{ i18n.B(ctx).FormatName(id) }</li>
+				}
+			</ul>
+		</section>
+	}
+}
+
+templ ImportReviewPage(r ImportReview) {
+	@Layout(i18n.B(ctx).ReviewTitle) {
+		<section class="import">
+			@importStyles()
+			<p>{ i18n.B(ctx).ReviewIntro } <a href="/import">{ i18n.B(ctx).StartOver }</a></p>
+			if r.CreditFrom != "" {
+				<p class="hint">{ i18n.B(ctx).CreditFromSet(i18n.Date(ctx, date.Date(r.CreditFrom))) }</p>
+			}
+			<form method="post" action="/import/apply" enctype="multipart/form-data">
+				<input type="hidden" name="count" value={ strconv.Itoa(len(r.Files)) }/>
+				<input type="hidden" name="credit_from" value={ r.CreditFrom }/>
+				for _, f := range r.Files {
+					@importCard(f)
+				}
+				if len(r.Unknown) > 0 {
+					<h2>{ i18n.B(ctx).NotRecognised }</h2>
+					<ul>
+						for _, u := range r.Unknown {
+							<li>{ u.Name }: { i18n.B(ctx).Reason(u.Reason) }</li>
+						}
+					</ul>
+				}
+				if r.Importable() > 0 {
+					<button type="submit">{ i18n.B(ctx).ImportButton }</button>
+				}
+			</form>
+		</section>
+	}
+}
+
+templ importCard(f ImportFile) {
+	<div class={ "card", templ.KV("blocked", !f.Plan.Importable()), templ.KV("ready", f.Plan.Importable()) }>
+		<input type="hidden" name={ field("name", f.Index) } value={ f.Name }/>
+		<input type="hidden" name={ field("data", f.Index) } value={ base64.StdEncoding.EncodeToString(f.Data) }/>
+		<div class="head">
+			if f.Plan.Importable() {
+				<input type="checkbox" name={ field("pick", f.Index) } value="1" checked title={ i18n.B(ctx).Tick } aria-label={ i18n.B(ctx).Tick }/>
+			}
+			<span>{ f.Name }</span>
+			<span class="grow"></span>
+			<span class="chip">{ f.Plan.Format }</span>
+		</div>
+		@importIssues("blockers", f.Plan.Blockers)
+		@importIssues("warnings", f.Plan.Warnings)
+		{{ st := f.Plan.Statement }}
+		<div class="facts">
+			if st.BusinessID != "" {
+				<div>{ i18n.B(ctx).BusinessIDIs(st.BusinessID) }</div>
+			}
+			if st.From != "" {
+				<div>{ i18n.Date(ctx, st.From) } – { i18n.Date(ctx, st.To) }</div>
+			}
+			<div>{ i18n.B(ctx).Rows(len(st.Transactions), f.Plan.Fresh, f.Plan.Known) }</div>
+			<div>{ i18n.B(ctx).InOut(i18n.Money(ctx, f.Plan.InCents), i18n.Money(ctx, f.Plan.OutCents)) }</div>
+		</div>
+		if f.Plan.Recategorised > 0 {
+			<p class="hint">{ i18n.B(ctx).Recategorised(f.Plan.Recategorised) }</p>
+		}
+		if len(f.Plan.NewCategories) > 0 {
+			<p class="hint">{ i18n.B(ctx).NewCategories(f.Plan.NewCategories) }</p>
+		}
+		if len(st.Problems) > 0 {
+			<ul class="msgs blockers">
+				for _, p := range st.Problems {
+					<li>{ i18n.B(ctx).Problem(p) }</li>
+				}
+			</ul>
+		}
+		if len(f.Plan.Payments) > 0 {
+			<div class="facts"><strong>{ i18n.B(ctx).PaymentsHeading }</strong></div>
+			<div class="facts">
+				for _, p := range finance.Postings {
+					if t := f.Plan.Payments[p]; t.N > 0 {
+						<div><strong>{ strconv.Itoa(t.N) }</strong> { i18n.B(ctx).Posting(p) } · { i18n.Money(ctx, t.AmountCents) } €</div>
+					}
+				}
+			</div>
+		}
+		if len(f.Plan.Missing) > 0 {
+			<details>
+				<summary>{ i18n.B(ctx).MissingRows }</summary>
+				<ul class="msgs">
+					for _, m := range f.Plan.Missing {
+						<li>{ i18n.Date(ctx, m.BookedOn) } · { m.Counterparty } · { i18n.Money(ctx, m.AmountCents) } €</li>
+					}
+				</ul>
+			</details>
+		}
+	</div>
+}
+
+templ importIssues(class string, issues []finance.Issue) {
+	if len(issues) > 0 {
+		<ul class={ "msgs", class }>
+			for _, i := range issues {
+				<li>{ i18n.B(ctx).Issue(i) }</li>
+			}
+		</ul>
+	}
+}
+
+templ ImportResultsPage(results []ImportResult) {
+	@Layout(i18n.B(ctx).ResultsTitle) {
+		<section class="import">
+			@importStyles()
+			if len(results) == 0 {
+				<p>{ i18n.B(ctx).NothingTicked }</p>
+			}
+			for _, r := range results {
+				<div class={ "card", templ.KV("ready", r.OK), templ.KV("blocked", !r.OK) }>
+					<div class="head">{ r.Name }</div>
+					<p>{ r.Message }</p>
+				</div>
+			}
+			<p><a href="/import">{ i18n.B(ctx).Import }</a></p>
+		</section>
+	}
+}

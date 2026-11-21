@@ -51,6 +51,7 @@ templ header() {
 		<nav>
 			if v := auth.FromContext(ctx); v != nil && v.Board {
 				<a href="/">{ i18n.T(ctx).Members }</a>
+				<a href="/import">{ i18n.B(ctx).Import }</a>
 				<a href="/api/docs">{ i18n.T(ctx).APIDocs }</a>
 			}
 			if v := auth.FromContext(ctx); v != nil && (v.Board || v.DirectoryAdmin) {
