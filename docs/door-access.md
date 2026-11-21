@@ -157,3 +157,9 @@ sshd calls the command once for each key the client offers. A key that is not
 accepted only fails that attempt, so members with several keys still get in
 with the right one. Each call fetches a fresh token; at a door's rate of use
 that is fine, and it means there is no token file to go stale.
+
+A door that runs as a long-lived program instead keeps its token and gets a
+new one shortly before it expires, and a door signed in by a person rather
+than with its own client keeps a refresh token. The API reference at
+`/api/docs`, under *Staying signed in*, covers both, with a sketch of such a
+door.

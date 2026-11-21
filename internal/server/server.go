@@ -2,7 +2,9 @@
 package server
 
 import (
+	_ "embed"
 	"net/http"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
@@ -13,6 +15,11 @@ import (
 	"github.com/HacklabJKL/kilta/internal/lab"
 	"github.com/HacklabJKL/kilta/internal/web"
 )
+
+// apiDocs opens the API reference at /api/docs: how to get and keep a token.
+//
+//go:embed apidocs.md
+var apiDocs string
 
 // Version is set at build time.
 var Version = "dev"
@@ -34,7 +41,19 @@ func New(labs *lab.Registry, opts Options) http.Handler {
 	mux := http.NewServeMux()
 
 	config := huma.DefaultConfig("Kilta", Version)
-	config.Info.Description = "Membership register for hacklabs. Every lab has its own address, and the API only ever sees the lab it was called on. Scripts authenticate with an access token from the lab's sign-in provider, sent as Authorization: Bearer."
+	config.Info.Description = apiDocs
+	config.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
+		"bearer": {
+			Type: "http", Scheme: "bearer", BearerFormat: "JWT",
+			Description: "An access token from the lab's sign-in provider. See Signing in.",
+		},
+	}
+	// Every operation under /api/ takes a token; the provider metadata does not.
+	config.OnAddOperation = append(config.OnAddOperation, func(_ *huma.OpenAPI, op *huma.Operation) {
+		if strings.HasPrefix(op.Path, "/api/") && op.Security == nil {
+			op.Security = []map[string][]string{{"bearer": {}}}
+		}
+	})
 	config.OpenAPIPath = "/api/openapi"
 	config.DocsPath = "/api/docs"
 	config.SchemasPath = "/api/schemas"
