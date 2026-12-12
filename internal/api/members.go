@@ -117,6 +117,7 @@ func Register(api huma.API) {
 	registerPlans(api)
 	registerAccess(api)
 	registerBank(api)
+	registerSignIn(api)
 }
 
 type listMembersOutput struct {

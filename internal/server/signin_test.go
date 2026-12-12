@@ -3,6 +3,7 @@ package server_test
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -218,6 +219,49 @@ func TestScriptsUseBearerTokensFromTheirOwnClient(t *testing.T) {
 	idToken := w.idp.Sign(map[string]any{"iss": w.idp.Issuer, "sub": "user-1", "aud": "kilta-cli", "azp": "kilta-cli", "typ": "ID", "exp": 9999999999})
 	if got := call(idToken); got != http.StatusUnauthorized {
 		t.Errorf("an ID token instead of an access token: %d", got)
+	}
+	// Keycloak's refresh tokens are typ Refresh, or Offline with offline_access.
+	for _, typ := range []string{"Refresh", "Offline"} {
+		refresh := w.idp.Sign(map[string]any{"iss": w.idp.Issuer, "sub": "user-1", "azp": "kilta-cli", "typ": typ, "exp": 9999999999})
+		if got := call(refresh); got != http.StatusUnauthorized {
+			t.Errorf("a %s token instead of an access token: %d", typ, got)
+		}
+	}
+}
+
+func TestARefusedTokenPointsToTheProvider(t *testing.T) {
+	w := newWorld(t)
+	req, _ := http.NewRequest("GET", w.jklURL+"/api/members", nil)
+	req.Header.Set("Authorization", "Bearer expired.or.garbage")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	want := `Bearer resource_metadata="` + w.jklURL + `/.well-known/oauth-protected-resource", error="invalid_token"`
+	if got := res.Header.Get("WWW-Authenticate"); res.StatusCode != 401 || got != want {
+		t.Errorf("%d, WWW-Authenticate %q, want %q", res.StatusCode, got, want)
+	}
+
+	// The metadata names the lab's provider, without a token.
+	res, body := fetch(t, http.DefaultClient, w.jklURL+"/.well-known/oauth-protected-resource")
+	var md struct {
+		Resource             string   `json:"resource"`
+		AuthorizationServers []string `json:"authorization_servers"`
+		Docs                 string   `json:"resource_documentation"`
+	}
+	if err := json.Unmarshal([]byte(body), &md); err != nil || res.StatusCode != 200 {
+		t.Fatalf("%d %s", res.StatusCode, body)
+	}
+	if md.Resource != w.jklURL || len(md.AuthorizationServers) != 1 || md.AuthorizationServers[0] != w.idp.Issuer || md.Docs != w.jklURL+"/api/docs" {
+		t.Errorf("metadata: %+v", md)
+	}
+}
+
+func TestALabWithoutSignInNamesNoProvider(t *testing.T) {
+	h := setup(t, false)
+	if rec := get(h, jkl, "/.well-known/oauth-protected-resource"); rec.Code != http.StatusNotFound {
+		t.Errorf("%d %s", rec.Code, rec.Body)
 	}
 }
 

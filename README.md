@@ -126,7 +126,9 @@ Finland's labs, the lab's realm in its Keycloak. Kilta keeps no passwords.
   first sign-in, a person sees an ID to give the board, who link it.
 - **Scripts** send an access token from the provider as
   `Authorization: Bearer`, on `/api/` only, and only from the OAuth clients
-  the lab lists.
+  the lab lists. The API reference at `/api/docs` explains how to get a token,
+  and how to keep one fresh with a refresh token; a lab's
+  `/.well-known/oauth-protected-resource` names its provider.
 - Sessions are signed cookies that last 12 hours. Signing out also ends the
   provider's session.
 
@@ -438,7 +440,19 @@ curl -H "Authorization: Bearer $token" http://jyvaskyla.localhost:8080/api/membe
 ```
 
 The password grant is switched on for `kilta-cli` only here, so `curl` can get
-a token; a real lab's script client uses the device grant. Keycloak's admin
+a token; a real lab's script client uses the device grant. Add
+`-d 'scope=openid offline_access'` to get an offline refresh token too. A door
+controller has its own client, `kilta-door`, whose token may only check door
+access:
+
+```sh
+token=$(curl -s http://localhost:8180/realms/jyvaskyla/protocol/openid-connect/token \
+  -d grant_type=client_credentials -d client_id=kilta-door -d client_secret=kilta-door-local-secret \
+  | python3 -c 'import sys, json; print(json.load(sys.stdin)["access_token"])')
+curl -H "Authorization: Bearer $token" -H 'content-type: application/json' \
+  http://jyvaskyla.localhost:8080/api/access/check -d '{"kind":"ssh","value":"ssh-ed25519 AAAA…"}'
+```
+ Keycloak's admin
 console is at <http://localhost:8180/admin> (`admin` / `admin`). The realm is
 imported from `dev/keycloak/jyvaskyla-realm.json` when the container is
 created; to start it fresh, `docker compose -f dev/compose.yaml down` and up

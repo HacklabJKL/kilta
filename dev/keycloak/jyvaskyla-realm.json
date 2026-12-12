@@ -6,7 +6,8 @@
   "smtpServer": { "host": "mailpit", "port": "1025", "from": "kilta@example.test", "fromDisplayName": "Kilta (local)" },
   "roles": {
     "realm": [
-      { "name": "board", "description": "On the board: sees every member in Kilta" }
+      { "name": "board", "description": "On the board: sees every member in Kilta" },
+      { "name": "door", "description": "A door controller: may only ask Kilta whether a credential opens the door" }
     ]
   },
   "groups": [
@@ -60,6 +61,19 @@
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": true
+    },
+    {
+      "clientId": "kilta-door",
+      "name": "Door controller",
+      "description": "A machine's own client: client credentials only, its service account holding the door role and nothing else.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "kilta-door-local-secret",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true
     }
   ],
   "users": [
@@ -72,6 +86,7 @@
       "lastName": "Hallitus",
       "enabled": true,
       "credentials": [{ "type": "password", "value": "hallitus", "temporary": false }],
+      "realmRoles": ["default-roles-jyvaskyla"],
       "groups": ["/board"]
     },
     {
@@ -83,6 +98,7 @@
       "lastName": "Testaaja",
       "enabled": true,
       "credentials": [{ "type": "password", "value": "testi", "temporary": false }],
+      "realmRoles": ["default-roles-jyvaskyla"],
       "groups": ["/members"]
     },
     {
@@ -93,7 +109,8 @@
       "firstName": "Uusi",
       "lastName": "Ihminen",
       "enabled": true,
-      "credentials": [{ "type": "password", "value": "uusi", "temporary": false }]
+      "credentials": [{ "type": "password", "value": "uusi", "temporary": false }],
+      "realmRoles": ["default-roles-jyvaskyla"]
     },
     {
       "id": "00000000-0000-0000-0000-0000000000a0",
@@ -104,6 +121,7 @@
       "lastName": "Ylläpitäjä",
       "enabled": true,
       "credentials": [{ "type": "password", "value": "kcadmin", "temporary": false }],
+      "realmRoles": ["default-roles-jyvaskyla"],
       "clientRoles": { "realm-management": ["realm-admin"] }
     },
     {
@@ -111,6 +129,12 @@
       "enabled": true,
       "serviceAccountClientId": "kilta-admin",
       "clientRoles": { "realm-management": ["view-users", "query-users", "query-groups", "manage-users"] }
+    },
+    {
+      "username": "service-account-kilta-door",
+      "enabled": true,
+      "serviceAccountClientId": "kilta-door",
+      "realmRoles": ["door"]
     }
   ]
 }
