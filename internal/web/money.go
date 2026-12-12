@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/HacklabJKL/kilta/internal/date"
 	"github.com/HacklabJKL/kilta/internal/db/labdb"
 	"github.com/HacklabJKL/kilta/internal/finance"
 	"github.com/HacklabJKL/kilta/internal/i18n"
@@ -392,6 +393,37 @@ func pickFor(r *http.Request, view *views.MemberView) error {
 						Value: m.ID, Label: labdb.DisplayName(m.FirstNames, m.LastName) + " · " + m.Reference.String,
 					})
 				}
+			}
+		}
+	case do == views.DoSwitch || do == views.DoEndPlan:
+		for i, s := range view.Subscriptions {
+			if strconv.FormatInt(s.ID, 10) == r.Form.Get("subscription") && !s.Over {
+				b.PickedSubscription = &view.Subscriptions[i]
+			}
+		}
+		if s := b.PickedSubscription; s != nil {
+			// Ending it by default ends it on the last day already charged
+			// for, as the API does.
+			b.EndDefault = b.Today
+			every := max(int(s.EveryMonths), 1)
+			for k := 0; k < 10_000; k++ {
+				if next := date.MonthsAfter(s.StartsOn, k*every); next > b.Today {
+					b.EndDefault = max(date.DaysAfter(next, -1), s.StartsOn)
+					break
+				}
+			}
+			if s.EndsOn != nil && *s.EndsOn < b.EndDefault {
+				b.EndDefault = *s.EndsOn
+			}
+			if s.StartsOn > b.Today {
+				// Not started: ending it today removes it.
+				b.EndDefault = b.Today
+			}
+		}
+	case do == views.DoEndReduced:
+		for i, rate := range view.ReducedRates {
+			if strconv.FormatInt(rate.ID, 10) == r.Form.Get("rate") && !rate.Over {
+				b.PickedRate = &view.ReducedRates[i]
 			}
 		}
 	case do == views.DoCancelInvoice || do == views.DoWriteOffInvoice:

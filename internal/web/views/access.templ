@@ -51,6 +51,9 @@ type CapabilityLine struct {
 	Capability string
 	GrantedOn  date.Date
 	RevokedOn  *date.Date
+	// The plan it comes with; empty for a grant by hand. One that comes with
+	// a plan ends with the subscription, so it has no revoke button.
+	Plan string
 	// In force today; Open: not revoked, or revoked only from a later day.
 	InForce bool
 	Open    bool
@@ -164,7 +167,12 @@ templ DoorAccess(d DoorAccessView) {
 					<tbody>
 						for _, c := range d.Capabilities {
 							<tr class={ templ.KV("muted", !c.InForce) }>
-								<td><code>{ c.Capability }</code></td>
+								<td>
+									<code>{ c.Capability }</code>
+									if c.Plan != "" {
+										<span class="muted">{ i18n.P(ctx).WithPlan(c.Plan) }</span>
+									}
+								</td>
 								<td>{ i18n.Date(ctx, c.GrantedOn) }</td>
 								<td>
 									if c.RevokedOn != nil {

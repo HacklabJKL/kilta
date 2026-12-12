@@ -18,7 +18,6 @@ import (
 	"github.com/HacklabJKL/kilta/internal/db/controldb"
 	"github.com/HacklabJKL/kilta/internal/db/labdb"
 	"github.com/HacklabJKL/kilta/internal/lab"
-	"github.com/HacklabJKL/kilta/internal/money"
 	"github.com/HacklabJKL/kilta/internal/server"
 )
 
@@ -65,7 +64,7 @@ func newWorld(t *testing.T) *world {
 		joined := date.Must("2026-01-15")
 		if _, err := labdb.AddMember(ctx, created.DB, labdb.NewMember{
 			FirstNames: "Testi", LastName: l.member, JoinedOn: &joined,
-			Charges: []labdb.NewRecurringCharge{{Name: "Membership", Amount: money.Euros(20), StartsOn: "2026-02-01"}},
+			Subscriptions: []labdb.NewSubscription{{PlanID: setupPlans(t, created.DB, "Membership"), StartsOn: "2026-02-01"}},
 		}); err != nil {
 			t.Fatal(err)
 		}

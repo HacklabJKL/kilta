@@ -1,0 +1,246 @@
+package views
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/HacklabJKL/kilta/internal/date"
+	"github.com/HacklabJKL/kilta/internal/i18n"
+	"github.com/HacklabJKL/kilta/internal/money"
+)
+
+// The plans page, board only: what the lab charges for again and again, at
+// what price, granting what.
+
+// PlansView is everything on the plans page.
+type PlansView struct {
+	Plans    []PlanCard
+	Accounts []Option // income accounts, membership income first chosen
+	Today    date.Date
+	// Where a new price starts unless told otherwise: the next 1st.
+	NextMonth date.Date
+	Problem   string
+	// The form the problem is about: a plan's id, or zero for the new plan.
+	ProblemFor int64
+}
+
+// PlanCard is one plan.
+type PlanCard struct {
+	ID              int64
+	Name            string
+	EveryMonths     int64
+	Price           money.Cents // today's
+	Reduced         *money.Cents
+	Group           string
+	Capabilities    []string
+	IncomeAccountID int64
+	IncomeAccount   string // code and name
+	Invoiced        bool
+	Archived        bool
+	Subscribers     int64
+	Prices          []PriceLine // oldest first
+}
+
+// PriceLine is one of a plan's prices.
+type PriceLine struct {
+	ID      int64
+	From    date.Date
+	Amount  money.Cents
+	Reduced *money.Cents
+	Current bool // in force today
+	// Nothing has been charged at it and the plan has others, so it can be
+	// taken back.
+	Removable bool
+}
+
+// everyChoices are the schedules the form offers. Anything else is possible
+// through the API.
+var everyChoices = []int64{1, 3, 6, 12}
+
+templ PlansPage(v PlansView) {
+	@Layout(i18n.P(ctx).Plans) {
+		<style>
+			@scope (.plans) {
+				.intro { color: var(--soft); max-width: 42rem; }
+				.grid { display: grid; gap: 1rem; }
+				article { background: var(--card); border: 1px solid var(--rule); border-radius: 5px; padding: 1rem 1.1rem; }
+				article.archived { opacity: 0.75; }
+				article header { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: baseline; }
+				article h3 { margin: 0; font-size: 1.1rem; }
+				.pill {
+					font-size: 0.75rem; line-height: 1.5; padding: 0 0.55rem; border-radius: 999px;
+					border: 1px solid var(--rule); color: var(--soft); white-space: nowrap;
+				}
+				.price { margin: 0.4rem 0 0.1rem; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+				.facts { margin: 0; font-size: 0.88rem; color: var(--soft); }
+				code { font-family: var(--mono); font-size: 0.85rem; }
+				details { margin-top: 0.6rem; border-top: 1px solid var(--rule); padding-top: 0.5rem; }
+				summary { cursor: pointer; color: var(--accent); font-size: 0.93rem; }
+				details table { min-width: 0; margin-top: 0.5rem; }
+				details .scroll { margin-top: 0.5rem; }
+				form.inline { display: inline; margin: 0; }
+				form.inline button { padding: 0.15rem 0.6rem; font-size: 0.85rem; }
+				label.check { flex-direction: row; align-items: center; gap: 0.5rem; color: var(--ink); font-size: 0.9rem; }
+				.new { margin-bottom: 1.5rem; }
+			}
+		</style>
+		<div class="plans board">
+			@formStyles()
+			<h1>{ i18n.P(ctx).Plans }</h1>
+			<p class="intro">{ i18n.P(ctx).PlansIntro }</p>
+			if v.ProblemFor == 0 {
+				@problem(v.Problem)
+			}
+			<details class="new task board" open?={ len(v.Plans) == 0 || (v.Problem != "" && v.ProblemFor == 0) }>
+				<summary>{ i18n.P(ctx).NewPlan }</summary>
+				@newPlanForm(v)
+			</details>
+			if len(v.Plans) == 0 {
+				<div class="empty">{ i18n.P(ctx).NoPlans }</div>
+			}
+			<div class="grid">
+				for _, p := range v.Plans {
+					@planCard(v, p)
+				}
+			</div>
+		</div>
+	}
+}
+
+templ planCard(v PlansView, p PlanCard) {
+	<article id={ "plan-" + strconv.FormatInt(p.ID, 10) } class={ templ.KV("archived", p.Archived) }>
+		<header>
+			<h3>{ p.Name }</h3>
+			if p.Group != "" {
+				<span class="pill">{ i18n.P(ctx).InGroup(p.Group) }</span>
+			}
+			if p.Archived {
+				<span class="pill">{ i18n.P(ctx).Archived }</span>
+			}
+		</header>
+		<p class="price">
+			{ i18n.Money(ctx, p.Price) } <span class="muted">{ i18n.T(ctx).Every(p.EveryMonths) }</span>
+			if p.Reduced != nil {
+				<span class="muted">· { i18n.P(ctx).ReducedShort(i18n.Money(ctx, *p.Reduced)) }</span>
+			}
+		</p>
+		<p class="facts">
+			{ i18n.P(ctx).Subscribers(p.Subscribers) }
+			if len(p.Capabilities) > 0 {
+				· { i18n.P(ctx).Grants(strings.Join(p.Capabilities, ", ")) }
+			}
+			· { p.IncomeAccount }
+			if p.Invoiced {
+				· { i18n.P(ctx).Invoiced }
+			}
+		</p>
+		if v.ProblemFor == p.ID {
+			@problem(v.Problem)
+		}
+		<details open?={ v.ProblemFor == p.ID }>
+			<summary>{ i18n.P(ctx).ChangePrice }</summary>
+			<form method="post" action={ templ.SafeURL(planPath(p.ID, "/prices")) }>
+				<label>{ i18n.P(ctx).Price }@moneyInput("price", true)</label>
+				<label>{ i18n.P(ctx).ReducedPrice }@moneyInput("reduced", false)</label>
+				<label>{ i18n.P(ctx).PriceFrom }@dateInput("from", string(v.NextMonth))</label>
+				<p class="help">{ i18n.P(ctx).PriceHelp }</p>
+				<div class="actions"><button type="submit">{ i18n.P(ctx).ChangePrice }</button></div>
+			</form>
+		</details>
+		<details>
+			<summary>{ i18n.P(ctx).Prices } ({ strconv.Itoa(len(p.Prices)) })</summary>
+			<div class="scroll">
+				<table>
+					<thead>
+						<tr>
+							<th>{ i18n.P(ctx).PriceFrom }</th>
+							<th class="num">{ i18n.P(ctx).Price }</th>
+							<th class="num">{ i18n.P(ctx).ReducedPrice }</th>
+							<th><span class="sr">{ i18n.T(ctx).Actions }</span></th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, pr := range p.Prices {
+							<tr class={ templ.KV("muted", !pr.Current && !pr.Removable) }>
+								<td>
+									{ i18n.Date(ctx, pr.From) }
+									if pr.Current {
+										<span class="pill">✓</span>
+									}
+								</td>
+								<td class="num">{ i18n.Money(ctx, pr.Amount) }</td>
+								<td class="num">
+									if pr.Reduced != nil {
+										{ i18n.Money(ctx, *pr.Reduced) }
+									}
+								</td>
+								<td>
+									if pr.Removable {
+										<form class="inline" method="post" action={ templ.SafeURL(planPath(p.ID, "/prices/"+strconv.FormatInt(pr.ID, 10)+"/remove")) }>
+											<button type="submit">{ i18n.P(ctx).RemovePrice }</button>
+										</form>
+									}
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		</details>
+		<details>
+			<summary>{ i18n.P(ctx).Edit }</summary>
+			<form method="post" action={ templ.SafeURL(planPath(p.ID, "")) }>
+				<label>{ i18n.P(ctx).Name }<input name="name" value={ p.Name } required autocomplete="off"/></label>
+				<label>{ i18n.P(ctx).Group }<input name="group" value={ p.Group } autocomplete="off"/></label>
+				<label class="wide">
+					{ i18n.T(ctx).Capabilities }
+					<input name="capabilities" value={ strings.Join(p.Capabilities, ", ") } placeholder="door.unlock" autocomplete="off" spellcheck="false"/>
+				</label>
+				<label>
+					{ i18n.P(ctx).IncomeAccount }
+					<select name="account">
+						for _, a := range v.Accounts {
+							<option value={ strconv.FormatInt(a.Value, 10) } selected?={ a.Value == p.IncomeAccountID }>{ a.Label }</option>
+						}
+					</select>
+				</label>
+				<label class="check"><input type="checkbox" name="invoiced" value="1" checked?={ p.Invoiced }/>{ i18n.P(ctx).Invoiced }</label>
+				<label class="check"><input type="checkbox" name="archived" value="1" checked?={ p.Archived }/>{ i18n.P(ctx).Archived }</label>
+				<p class="help">{ i18n.P(ctx).GroupHelp } { i18n.P(ctx).CapsHelp } { i18n.P(ctx).ArchivedHelp }</p>
+				<div class="actions"><button type="submit">{ i18n.T(ctx).Save }</button></div>
+			</form>
+		</details>
+	</article>
+}
+
+templ newPlanForm(v PlansView) {
+	<form method="post" action="/plans">
+		<label>{ i18n.P(ctx).Name }<input name="name" required autocomplete="off" placeholder={ i18n.T(ctx).FeeName }/></label>
+		<label>{ i18n.P(ctx).Price }@moneyInput("price", true)</label>
+		<label>{ i18n.P(ctx).ReducedPrice }@moneyInput("reduced", false)</label>
+		<label>
+			{ i18n.P(ctx).Charged }
+			<select name="every">
+				for _, n := range everyChoices {
+					<option value={ strconv.FormatInt(n, 10) }>{ i18n.T(ctx).Every(n) }</option>
+				}
+			</select>
+		</label>
+		<label>{ i18n.P(ctx).Group }<input name="group" autocomplete="off"/></label>
+		<label>
+			{ i18n.P(ctx).IncomeAccount }
+			<select name="account">
+				@optionList(v.Accounts)
+			</select>
+		</label>
+		<label class="wide">
+			{ i18n.T(ctx).Capabilities }
+			<input name="capabilities" placeholder="door.unlock" autocomplete="off" spellcheck="false"/>
+		</label>
+		<label class="check"><input type="checkbox" name="invoiced" value="1"/>{ i18n.P(ctx).Invoiced }</label>
+		<p class="help">{ i18n.P(ctx).ReducedHelp } { i18n.P(ctx).EveryFixed } { i18n.P(ctx).GroupHelp } { i18n.P(ctx).CapsHelp }</p>
+		<div class="actions"><button type="submit">{ i18n.P(ctx).AddPlanButton }</button></div>
+	</form>
+}
+
+func planPath(id int64, rest string) string { return "/plans/" + strconv.FormatInt(id, 10) + rest }

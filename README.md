@@ -41,14 +41,24 @@ equal its credits, entries are never edited (a mistake gets a reversing
 entry), and each lab has its own chart of accounts. A member's balance is
 their lines on the member receivables account.
 
-- **Recurring charges** (`recurring_charge`) post on their own schedule:
-  monthly, yearly, on the 1st or on the join anniversary.
+- **Plans** (`plan`) are what a lab charges for again and again, defined
+  once on the Plans page: the membership, a supporter membership, a yearly
+  association fee, a locker. A plan has a price from a day on (`plan_price`)
+  and, optionally, a reduced price for members on a reduced rate
+  (`reduced_rate`), so a price rise is one change and a student goes back to
+  the full price by themselves when their reduced rate ends. A plan also says
+  which capabilities it grants (`plan_capability`), so paying for door access
+  and having it are the same thing. Plans in an exclusive group replace each
+  other: nobody holds the membership and the supporter membership at once.
+- **Subscriptions** (`subscription`) are a member's plans: who, from when,
+  until when. Each is charged on its own schedule, monthly, yearly, on the
+  1st or on the join anniversary, at the price its plan had on each day.
 - **One member reference** for everything, Hacklab Jyväskylä's way: a payment
   with it credits the member's account.
 - **Invoices with their own reference**, for labs that work that way or for
   one-off items: a payment with it settles that invoice, and the payment's
-  journal entry is its receipt. A recurring charge can send every period on
-  its own invoice.
+  journal entry is its receipt. A plan can send every period on its own
+  invoice.
 - **Payments nobody can match** go to a suspense account until someone does.
 - **Which payment settled which debt** is worked out when it is read, never
   stored (`ledger.Allocate`): a payment on an invoice goes to that invoice;
@@ -66,7 +76,7 @@ their lines on the member receivables account.
   account on its other side follow from its intent (discount, extra charge,
   write-off, refund), so the board never picks an account.
 
-Posting the recurring charges that have fallen due is **accrual**. It never
+Posting the subscription charges that have fallen due is **accrual**. It never
 looks at when it last ran: it works out every period that should have been
 charged and posts the ones that are missing, so it can run any number of
 times. `kilta accrue [-dry] SLUG` runs it by hand, `POST /api/accrue` from a
@@ -78,10 +88,11 @@ decides it should.
 ### Changing members
 
 The board adds members and applicants, edits their details, changes their
-status (join, pause, resume, resign), sets fees, records payments and
+status (join, pause, resume, resign), subscribes them to plans, switches and
+ends their plans, puts them on a reduced rate, records payments and
 adjustments, and reverses entries: on the member pages, or through the API.
 Every change is recorded in `member_change` with who made it and shown as the
-member's history. Changes to details, status and fees raise the member's
+member's history. Changes to details, status and plans raise the member's
 `version`; a form or an API call that sends the version it read
 (`If-Match: "4"`) is refused with nothing changed if someone else got there
 first. Ledger entries only append, so they neither check nor raise it.
@@ -238,8 +249,9 @@ Members open the door with **credentials** (an SSH key, an NFC tag, a phone
 number, a Matrix ID), and the door asks whether one may use a **capability**,
 `door.unlock`, today. It may when the credential is active, its holder is a
 member today, and the capability is in force today; balance does not matter.
-A credential grants nothing by itself: `door.unlock` is a privilege the board
-grants to particular members, separately from any fee. The board manages both
+A credential grants nothing by itself: `door.unlock` comes with a plan that
+grants it, for as long as the member has the plan, or is granted by hand for
+access nobody pays for (keyholders, the board). The board manages both
 on a member's page or through the API; a member sees their own. A door controller calls `POST /api/access/check` with a token
 carrying one of the lab's door roles (`door` by default), which reaches that
 endpoint and nothing else:

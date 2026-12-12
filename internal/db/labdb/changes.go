@@ -1,13 +1,14 @@
 package labdb
 
-// Changes the board makes to a member: details, status, fees and ledger
+// Changes the board makes to a member: details, status and ledger
 // entries. Each runs in one transaction with the record of who made it
 // (member_change) and, except for ledger entries, a raise of the member's
 // version, so a client can refuse to overwrite a change it has not seen.
 //
-// The rules follow membership's API (POST /api/members/:id/status, /fees,
+// The rules follow membership's API (POST /api/members/:id/status,
 // /entries); where Kilta's books differ, Kilta's model wins: a fee is a
-// recurring charge, and a correction is a balanced journal entry.
+// subscription to one of the lab's plans (plans.go), and a correction is a
+// balanced journal entry.
 
 import (
 	"context"
@@ -241,169 +242,6 @@ func SetStatus(ctx context.Context, q *Queries, memberID int64, to membership.St
 	return plan, nil
 }
 
-// --------------------------------------------------------------------- fees
-
-// FeeChange sets what a member pays from a day on. In Kilta a fee is a
-// recurring charge, and posted charges never change, so a new amount ends the
-// charge it replaces and starts a new one on the next day the old one would
-// have fallen on that has not been charged yet.
-type FeeChange struct {
-	// Which of the member's recurring charges. Zero to pick the one that
-	// runs on From (by Name, if given); a member with none gets a new one.
-	RecurringChargeID int64
-	// Picks the charge by name, and names a new one.
-	Name string
-	// Names a new charge when Name is empty: the lab's word for its fee.
-	DefaultName string
-	Amount      money.Cents
-	// How often; zero keeps the old schedule, or monthly for a new charge.
-	EveryMonths int
-	From        date.Date
-	// For a new charge only: the day its schedule starts on. Zero for the
-	// first 1st of a month on or after From.
-	StartsOn date.Date
-	Note     string
-}
-
-// FeeResult says what SetFee did.
-type FeeResult struct {
-	Changed bool
-	// The charge now in force from StartsOn: new, or changed in place.
-	RecurringChargeID int64
-	// The charge that was ended, if any, on the day before StartsOn.
-	EndedID  int64
-	StartsOn date.Date
-}
-
-// SetFee changes a member's fee from a day on. Charges already posted keep
-// their amount.
-func SetFee(ctx context.Context, q *Queries, memberID int64, f FeeChange) (FeeResult, error) {
-	if f.Amount < 0 {
-		return FeeResult{}, invalid("a fee cannot be negative")
-	}
-	if f.EveryMonths < 0 || f.EveryMonths > 120 {
-		return FeeResult{}, invalid("everyMonths must be between 1 and 120")
-	}
-	charges, err := q.RecurringChargesOfMember(ctx, memberID)
-	if err != nil {
-		return FeeResult{}, err
-	}
-	target, err := pickCharge(charges, f)
-	if err != nil {
-		return FeeResult{}, err
-	}
-
-	if target == nil {
-		if f.Amount == 0 {
-			return FeeResult{}, nil
-		}
-		if f.Name == "" {
-			f.Name = f.DefaultName
-		}
-		if f.Name == "" {
-			return FeeResult{}, invalid("a new recurring charge needs a name")
-		}
-		starts := f.StartsOn
-		if starts == "" {
-			starts = membership.FirstOfMonthOnOrAfter(f.From)
-		}
-		accounts, err := LoadAccounts(ctx, q)
-		if err != nil {
-			return FeeResult{}, err
-		}
-		id, err := AddRecurringCharge(ctx, q, accounts, memberID, NewRecurringCharge{
-			Name: f.Name, Amount: f.Amount, EveryMonths: f.EveryMonths, StartsOn: starts, Note: f.Note,
-		})
-		if err != nil {
-			return FeeResult{}, err
-		}
-		return FeeResult{Changed: true, RecurringChargeID: id, StartsOn: starts}, nil
-	}
-
-	every := int64(f.EveryMonths)
-	if every == 0 {
-		every = target.EveryMonths
-	}
-	if f.Amount == target.AmountCents && every == target.EveryMonths {
-		return FeeResult{RecurringChargeID: target.ID, StartsOn: target.StartsOn}, nil
-	}
-	// The first day the old charge would fall on that is from From on and
-	// has not been charged.
-	from := f.From
-	last, err := q.LastChargedPeriod(ctx, target.ID)
-	if err != nil {
-		return FeeResult{}, err
-	}
-	if last != nil && *last >= from {
-		from = date.DaysAfter(*last, 1)
-	}
-	r := Recurring([]RecurringCharge{*target})[0]
-	next, ok := r.NextOnOrAfter(from)
-	if !ok {
-		return FeeResult{}, invalid("%s ends on %s, before %s", target.Name, *target.EndsOn, from)
-	}
-
-	if next == target.StartsOn {
-		// Nothing has been charged yet: change it where it is.
-		note := target.Note
-		if f.Note != "" {
-			note = optional(f.Note)
-		}
-		if err := q.ChangeRecurringCharge(ctx, ChangeRecurringChargeParams{
-			AmountCents: f.Amount, EveryMonths: every, Note: note, ID: target.ID,
-		}); err != nil {
-			return FeeResult{}, err
-		}
-		return FeeResult{Changed: true, RecurringChargeID: target.ID, StartsOn: next}, nil
-	}
-
-	if err := q.EndRecurringCharge(ctx, EndRecurringChargeParams{
-		EndsOn: ptr(date.DaysAfter(next, -1)), ID: target.ID,
-	}); err != nil {
-		return FeeResult{}, err
-	}
-	res := FeeResult{Changed: true, EndedID: target.ID, StartsOn: next}
-	if f.Amount == 0 {
-		return res, nil
-	}
-	id, err := q.AddRecurringCharge(ctx, AddRecurringChargeParams{
-		MemberID: memberID, Name: target.Name, AmountCents: f.Amount, EveryMonths: every,
-		StartsOn: next, EndsOn: target.EndsOn, IncomeAccountID: target.IncomeAccountID,
-		Invoiced: target.Invoiced, Note: optional(f.Note),
-	})
-	if err != nil {
-		return FeeResult{}, err
-	}
-	res.RecurringChargeID = id
-	return res, nil
-}
-
-// pickCharge finds the recurring charge a fee change is about, or nil when the
-// member has none running and a new one should be made.
-func pickCharge(charges []RecurringCharge, f FeeChange) (*RecurringCharge, error) {
-	if f.RecurringChargeID != 0 {
-		for i := range charges {
-			if charges[i].ID == f.RecurringChargeID {
-				return &charges[i], nil
-			}
-		}
-		return nil, invalid("the member has no recurring charge %d", f.RecurringChargeID)
-	}
-	var running []*RecurringCharge
-	for i, c := range charges {
-		if (c.EndsOn == nil || *c.EndsOn >= f.From) && (f.Name == "" || c.Name == f.Name) {
-			running = append(running, &charges[i])
-		}
-	}
-	switch len(running) {
-	case 0:
-		return nil, nil
-	case 1:
-		return running[0], nil
-	}
-	return nil, invalid("the member has %d recurring charges running; say which with its id", len(running))
-}
-
 // ------------------------------------------------------------------ entries
 
 // Adjustment corrects a member's account by hand. From the member's side, as
@@ -538,7 +376,7 @@ type MemberAccrual struct {
 	Charges  []AccruedCharge
 }
 
-// AccrueAll posts every member's missing recurring charges up to and
+// AccrueAll posts every member's missing subscription charges up to and
 // including upTo, or with dryRun only says which they are. Safe to run any
 // number of times: a period already charged is never charged again. Each
 // member is posted in a transaction of their own.

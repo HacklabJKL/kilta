@@ -66,7 +66,7 @@ func TestTheBoardActsOnFeesAndPayments(t *testing.T) {
 		t.Errorf("after 25 %% off February: %d", b)
 	}
 	page = get(h, jkl, "/members/1").Body.String()
-	for _, want := range []string{"Jätetty perimättä", "koskee: Membership · maaliskuu 2026", "Alennus", "maksamatta 15,00", "Maksamatta alkaen"} {
+	for _, want := range []string{"Jätetty perimättä", "koskee: Jäsenmaksu · maaliskuu 2026", "Alennus", "maksamatta 15,00", "Maksamatta alkaen"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("after the write-off and discount the page lacks %q", want)
 		}
@@ -171,7 +171,7 @@ func TestOpenInvoicesAndUnmatchedPaymentsHaveTheirOwnTasks(t *testing.T) {
 // The members list says who owes, since when, and how far the fees are paid.
 func TestTheMembersListSaysWhoOwesSinceWhen(t *testing.T) {
 	h := setup(t, true)
-	sent(t, h, "/members", url.Values{"lastName": {"Ennakko"}, "joinedOn": {"2026-01-15"}, "fee": {"20"}, "feeStartsOn": {"2026-02-01"}})
+	sent(t, h, "/members", url.Values{"lastName": {"Ennakko"}, "joinedOn": {"2026-01-15"}, "plan": {"1"}, "planStartsOn": {"2026-02-01"}})
 	sent(t, h, "/members/2/payment", url.Values{"amount": {"100"}})
 	page := get(h, jkl, "/").Body.String()
 	for _, want := range []string{"Maksamatta alkaen", "Maksettu asti", "Saatavaa yhteensä", "Ennakkoja yhteensä",

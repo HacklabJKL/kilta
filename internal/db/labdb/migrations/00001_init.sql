@@ -74,7 +74,7 @@ END;
 
 -- Spans during which someone is a member. A pause ends one interval and a
 -- return opens the next, so accrual can answer "were they a member on 1 March
--- 2024" exactly. Recurring charges are only posted on days inside one.
+-- 2024" exactly. Subscriptions are only charged on days inside one.
 CREATE TABLE membership_interval (
   id         INTEGER PRIMARY KEY,
   member_id  INTEGER NOT NULL REFERENCES member(id) ON DELETE CASCADE,
@@ -115,36 +115,198 @@ CREATE TABLE account (
   archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1))
 );
 
--- Something a member is charged for again and again: their membership, access
--- to the space, a locker. A member can have any number at once, each on its
--- own schedule: monthly, yearly, every three months.
+-- ===================================================================== plans
 --
--- Charges fall on starts_on and then every every_months months after it, on
--- the same day of the month (or the month's last day, when it is shorter).
--- A lab that charges on the 1st sets starts_on to a 1st; one that charges on
--- the anniversary of joining sets it to the join date. A charge is posted only
--- if the member is a member on that day, and none after ends_on.
---
--- Posted charges never change. To change a price, end the row and start a new
--- one, so the history of what was charged and why stays readable.
-CREATE TABLE recurring_charge (
-  id           INTEGER PRIMARY KEY,
-  member_id    INTEGER NOT NULL REFERENCES member(id) ON DELETE CASCADE,
-  -- In the lab's own words: 'Jäsenmaksu', 'Membership', 'Locker 12'.
-  name         TEXT NOT NULL,
-  amount_cents CENTS_INTEGER NOT NULL CHECK (typeof(amount_cents) = 'integer') CHECK (amount_cents >= 0),
-  every_months INTEGER NOT NULL DEFAULT 1 CHECK (typeof(every_months) = 'integer' AND every_months > 0),
-  starts_on    DATE_TEXT NOT NULL CHECK (starts_on IS date(starts_on)),
-  ends_on      DATE_TEXT CHECK (ends_on IS date(ends_on)),
+-- What a lab charges for again and again is defined once, as a plan: the
+-- membership, a supporter membership, a yearly association fee, a locker. A
+-- plan has a price and the capabilities that go with it, so a member's door
+-- access cannot drift from what they pay for, and a price rise is one edit.
+-- A member's subscription to a plan says only who, from when and until when.
+
+CREATE TABLE plan (
+  id                INTEGER PRIMARY KEY,
+  -- In the lab's own words, as members see it on their statement:
+  -- 'Jäsenmaksu', 'Kannatusjäsenyys', 'Kaappi'.
+  name              TEXT NOT NULL UNIQUE,
+  -- Charged every this many months, on each subscription's own day. Fixed
+  -- once set: changing it would move days already charged. A plan charged
+  -- differently is another plan.
+  every_months      INTEGER NOT NULL DEFAULT 1 CHECK (typeof(every_months) = 'integer' AND every_months > 0),
   -- The income account each charge is credited to.
   income_account_id INTEGER NOT NULL REFERENCES account(id),
   -- 1 to send each period on an invoice of its own, with its own reference;
   -- 0 when members pay everything with their own reference.
-  invoiced     INTEGER NOT NULL DEFAULT 0 CHECK (invoiced IN (0, 1)),
-  note         TEXT,
+  invoiced          INTEGER NOT NULL DEFAULT 0 CHECK (invoiced IN (0, 1)),
+  -- Plans in the same group replace each other: a member holds at most one
+  -- of them at a time, so nobody pays for both the membership and the
+  -- supporter membership. NULL for a plan a member can hold alongside
+  -- anything, and more than once: two lockers are two subscriptions.
+  exclusive_group   TEXT,
+  -- An archived plan takes no new subscribers; those it has carry on.
+  archived          INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1))
+);
+
+-- +goose StatementBegin
+CREATE TRIGGER plan_every_months_is_fixed
+BEFORE UPDATE OF every_months ON plan
+FOR EACH ROW WHEN NEW.every_months IS NOT OLD.every_months
+BEGIN
+  SELECT RAISE(ABORT, 'plan.every_months is fixed; make another plan');
+END;
+-- +goose StatementEnd
+
+-- A plan's price from a day on. A period costs the price in force on the day
+-- it falls on, or the plan's first price if it falls before any. A rise from
+-- 1 January is a row dated 1 January, and every subscriber pays it from
+-- then. Charges already posted never change.
+--
+-- The reduced price is what members on a reduced rate (reduced_rate) pay for
+-- the same plan: same capabilities, so the two cannot drift apart, and both
+-- prices on one row, so a rise changes both or visibly not. NULL when the
+-- plan has none, and those members pay the full price.
+CREATE TABLE plan_price (
+  id                   INTEGER PRIMARY KEY,
+  plan_id              INTEGER NOT NULL REFERENCES plan(id) ON DELETE CASCADE,
+  effective_from       DATE_TEXT NOT NULL CHECK (effective_from IS date(effective_from)),
+  amount_cents         CENTS_INTEGER NOT NULL CHECK (typeof(amount_cents) = 'integer') CHECK (amount_cents >= 0),
+  reduced_amount_cents CENTS_INTEGER CHECK (typeof(reduced_amount_cents) IN ('integer', 'null'))
+                       CHECK (reduced_amount_cents BETWEEN 0 AND amount_cents),
+  UNIQUE (plan_id, effective_from)
+);
+
+-- A price is never edited: a later one replaces it from its day.
+-- +goose StatementBegin
+CREATE TRIGGER plan_price_is_permanent BEFORE UPDATE ON plan_price
+BEGIN SELECT RAISE(ABORT, 'plan prices are never changed; add one from a later day'); END;
+-- +goose StatementEnd
+
+-- What a plan lets its subscribers do while the subscription runs:
+-- 'door.unlock', 'workshop.laser'. Names are checked in Go, as for
+-- member_capability.
+CREATE TABLE plan_capability (
+  plan_id    INTEGER NOT NULL REFERENCES plan(id) ON DELETE CASCADE,
+  capability TEXT NOT NULL,
+  PRIMARY KEY (plan_id, capability)
+);
+
+-- A member's subscription to a plan. Its charges fall on starts_on and then
+-- every every_months months after it, on the same day of the month (at most
+-- the 28th, checked in Go, so every month has it). A lab that charges on the
+-- 1st starts subscriptions on a 1st; one that charges on the anniversary of
+-- joining starts them on the join date. A charge is posted only if the
+-- member is a member on that day, and none after ends_on. From starts_on to
+-- ends_on the member also holds the plan's capabilities.
+--
+-- A subscription stays one to the plan it was made for: moving a member to
+-- another plan ends this one and starts another, so what was charged and
+-- why stays readable.
+CREATE TABLE subscription (
+  id         INTEGER PRIMARY KEY,
+  member_id  INTEGER NOT NULL REFERENCES member(id) ON DELETE CASCADE,
+  plan_id    INTEGER NOT NULL REFERENCES plan(id) ON DELETE RESTRICT,
+  starts_on  DATE_TEXT NOT NULL CHECK (starts_on IS date(starts_on)),
+  ends_on    DATE_TEXT CHECK (ends_on IS date(ends_on)),
+  -- Which locker, or anything else the board wants to remember.
+  note       TEXT,
   CHECK (ends_on IS NULL OR ends_on >= starts_on)
 );
-CREATE INDEX recurring_charge_member ON recurring_charge (member_id);
+CREATE INDEX subscription_member ON subscription (member_id);
+CREATE INDEX subscription_plan ON subscription (plan_id);
+
+-- A subscription with what its plan says about charging it, which is
+-- nearly always wanted together.
+CREATE VIEW subscription_detail AS
+SELECT s.id, s.member_id, s.plan_id, s.starts_on, s.ends_on, s.note,
+       p.name, p.every_months, p.income_account_id, p.invoiced, p.exclusive_group
+FROM subscription s JOIN plan p ON p.id = s.plan_id;
+
+-- +goose StatementBegin
+CREATE TRIGGER subscription_plan_is_fixed
+BEFORE UPDATE OF plan_id ON subscription
+FOR EACH ROW WHEN NEW.plan_id IS NOT OLD.plan_id
+BEGIN
+  SELECT RAISE(ABORT, 'end the subscription and start one to the other plan');
+END;
+-- +goose StatementEnd
+
+-- At most one plan of an exclusive group at a time. Two spans overlap when
+-- each starts before the other ends; an open end is the far future.
+-- +goose StatementBegin
+CREATE TRIGGER subscription_exclusive_i
+BEFORE INSERT ON subscription
+FOR EACH ROW WHEN EXISTS (
+  SELECT 1 FROM subscription other
+  JOIN plan theirs ON theirs.id = other.plan_id
+  JOIN plan mine ON mine.id = NEW.plan_id
+  WHERE other.member_id = NEW.member_id
+    AND theirs.exclusive_group = mine.exclusive_group
+    AND other.starts_on <= COALESCE(NEW.ends_on, '9999-12-31')
+    AND NEW.starts_on <= COALESCE(other.ends_on, '9999-12-31'))
+BEGIN
+  SELECT RAISE(ABORT, 'the member already has a plan from that group then; end it first');
+END;
+-- +goose StatementEnd
+
+-- +goose StatementBegin
+CREATE TRIGGER subscription_exclusive_u
+BEFORE UPDATE OF starts_on, ends_on ON subscription
+FOR EACH ROW WHEN EXISTS (
+  SELECT 1 FROM subscription other
+  JOIN plan theirs ON theirs.id = other.plan_id
+  JOIN plan mine ON mine.id = NEW.plan_id
+  WHERE other.member_id = NEW.member_id AND other.id <> NEW.id
+    AND theirs.exclusive_group = mine.exclusive_group
+    AND other.starts_on <= COALESCE(NEW.ends_on, '9999-12-31')
+    AND NEW.starts_on <= COALESCE(other.ends_on, '9999-12-31'))
+BEGIN
+  SELECT RAISE(ABORT, 'the member already has a plan from that group then; end it first');
+END;
+-- +goose StatementEnd
+
+-- Putting a plan into a group must not leave anyone holding two of it.
+-- +goose StatementBegin
+CREATE TRIGGER plan_exclusive_group_u
+BEFORE UPDATE OF exclusive_group ON plan
+FOR EACH ROW WHEN NEW.exclusive_group IS NOT NULL AND EXISTS (
+  SELECT 1 FROM subscription a
+  JOIN subscription b ON b.member_id = a.member_id AND b.id <> a.id
+  JOIN plan theirs ON theirs.id = b.plan_id
+  WHERE a.plan_id = NEW.id
+    AND (theirs.id = NEW.id OR theirs.exclusive_group = NEW.exclusive_group)
+    AND a.starts_on <= COALESCE(b.ends_on, '9999-12-31')
+    AND b.starts_on <= COALESCE(a.ends_on, '9999-12-31'))
+BEGIN
+  SELECT RAISE(ABORT, 'some member holds overlapping plans of that group');
+END;
+-- +goose StatementEnd
+
+-- Spans during which a member pays plans' reduced prices: a student until
+-- they graduate, someone between jobs. Dated, so the full price comes back
+-- on its own, and so it is clear which price applied to any past period.
+CREATE TABLE reduced_rate (
+  id         INTEGER PRIMARY KEY,
+  member_id  INTEGER NOT NULL REFERENCES member(id) ON DELETE CASCADE,
+  started_on DATE_TEXT NOT NULL CHECK (started_on IS date(started_on)),
+  ended_on   DATE_TEXT CHECK (ended_on IS date(ended_on)),
+  -- Why: 'student', 'unemployed'. For the board; the rules do not read it.
+  reason     TEXT,
+  CHECK (ended_on IS NULL OR ended_on >= started_on)
+);
+CREATE INDEX reduced_rate_member ON reduced_rate (member_id);
+
+-- Every change made to the lab's plans, with who made it. A price change
+-- reaches every subscriber.
+CREATE TABLE plan_change (
+  id         INTEGER PRIMARY KEY,
+  changed_at TIMESTAMP_TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+             CHECK (changed_at IS strftime('%Y-%m-%dT%H:%M:%SZ', changed_at)),
+  actor      TEXT NOT NULL,
+  plan_id    INTEGER NOT NULL REFERENCES plan(id) ON DELETE CASCADE,
+  action     TEXT NOT NULL,
+  -- JSON: what was asked for, in the request's own terms.
+  detail     TEXT
+);
+CREATE INDEX plan_change_plan ON plan_change (plan_id);
 
 -- An invoice to a member. What it is for are the receivable lines that carry
 -- its id; what is left to pay is their debits minus their credits. A payment
@@ -172,8 +334,8 @@ CREATE TABLE journal_entry (
   id                  INTEGER PRIMARY KEY,
   entry_date          DATE_TEXT NOT NULL CHECK (entry_date IS date(entry_date)),
   description         TEXT NOT NULL,
-  -- For one period of a recurring charge, which one. Each is posted once.
-  recurring_charge_id INTEGER REFERENCES recurring_charge(id) ON DELETE RESTRICT,
+  -- For one period of a subscription, which one. Each is posted once.
+  subscription_id     INTEGER REFERENCES subscription(id) ON DELETE RESTRICT,
   period              DATE_TEXT CHECK (period IS date(period)),
   -- For an imported transaction, where from ('holvi', 'epassi', 'cash') and
   -- that system's own id for it. Each is imported once.
@@ -188,14 +350,14 @@ CREATE TABLE journal_entry (
   created_by          TEXT,
   created_at          TIMESTAMP_TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
                       CHECK (created_at IS strftime('%Y-%m-%dT%H:%M:%SZ', created_at)),
-  CHECK ((recurring_charge_id IS NULL) = (period IS NULL)),
+  CHECK ((subscription_id IS NULL) = (period IS NULL)),
   CHECK (source_id IS NULL OR source IS NOT NULL)
 );
 
 -- Accrual can run twice, at the same time, or after a six month gap without
 -- charging a period twice.
 CREATE UNIQUE INDEX journal_one_charge_per_period
-  ON journal_entry (recurring_charge_id, period) WHERE recurring_charge_id IS NOT NULL;
+  ON journal_entry (subscription_id, period) WHERE subscription_id IS NOT NULL;
 
 -- A transaction is imported once, deduplicated on the source's own id. The
 -- old importer compared (date, amount), which dropped a member's second real
@@ -237,6 +399,19 @@ BEGIN SELECT RAISE(ABORT, 'journal lines are never changed; post a reversing ent
 -- +goose StatementBegin
 CREATE TRIGGER journal_line_is_permanent_d BEFORE DELETE ON journal_line
 BEGIN SELECT RAISE(ABORT, 'journal lines are never deleted; post a reversing entry'); END;
+-- +goose StatementEnd
+
+-- A plan price can be taken back only while nothing has been charged at it:
+-- conservatively, no charge of the plan on or after its day. A plan keeps at
+-- least one price.
+-- +goose StatementBegin
+CREATE TRIGGER plan_price_in_use BEFORE DELETE ON plan_price
+FOR EACH ROW WHEN EXISTS (
+  SELECT 1 FROM journal_entry e JOIN subscription s ON s.id = e.subscription_id
+  WHERE s.plan_id = OLD.plan_id AND e.period >= OLD.effective_from)
+BEGIN
+  SELECT RAISE(ABORT, 'charges have been posted at this price; add a new one instead');
+END;
 -- +goose StatementEnd
 
 -- Door and other access credentials. The kinds a lab uses ('nfc', 'phone',

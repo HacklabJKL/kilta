@@ -15,9 +15,9 @@ a phone number or a Matrix ID. The door asks whether that credential may use a
 - its holder is a **member today**: one of their membership intervals covers
   the lab's day (an applicant, or someone whose membership has ended, is not),
   and
-- they hold the capability **today**: granted on or before today and not
-  revoked from today or earlier. The board grants it explicitly; having a
-  credential does not.
+- they hold the capability **today**: through a plan they are subscribed to
+  today that grants it, or granted by hand on or before today and not
+  revoked from today or earlier. Having a credential does not.
 
 Balance does not matter: members in debt are let in. That is current policy,
 not an oversight. "Today" is always the lab's own day, in its time zone.
@@ -25,6 +25,14 @@ not an oversight. "Today" is always the lab's own day, in its time zone.
 Capabilities rather than tiers: a lab that wants another kind of access
 (`workshop.laser`, `door.after_hours`) grants another capability; the door
 asks for the one it cares about.
+
+Paid access comes with a plan. A plan lists the capabilities it grants (on
+the Plans page, or `PATCH /api/plans/{id}` with `capabilities`), and a member
+holds them from the day their subscription starts to its last day. Ending or
+switching the plan is what takes access away; there is nothing to revoke by
+hand, and a plan's capabilities cannot be revoked on their own. Grants by
+hand are for access nobody pays for: keyholders, the board, a trained laser
+user.
 
 ## Managing credentials and capabilities
 
@@ -56,11 +64,11 @@ approved credential.
   or pending one; only the board is told whose it is. A member's own
   deactivated or pending credential, added again by the board, is made
   active; sent in again by the member, it waits for approval.
-- A credential grants nothing by itself. `door.unlock` is a privilege the
-  board grants to particular members, one by one: usually, but not always,
-  together with a door access fee, which is set separately as a recurring
-  charge. Neither implies the other. A member with an active credential but
-  no `door.unlock` today cannot get in, and their page says so.
+- A credential grants nothing by itself. `door.unlock` comes with a plan
+  that grants it, or by hand. A member with an active credential but no
+  `door.unlock` today cannot get in, and their page says so. A member's
+  capabilities in the API say which plan each comes with (`plan`); those have
+  no `id`, since they are not grants to revoke.
 - Deactivating a credential keeps it, so the member's history can still name
   it. Their capabilities stay: without an active credential they cannot open
   the door anyway.
