@@ -196,9 +196,10 @@ group in both lists counts as a board group. The command checks that the
 client can sign in and reach the Admin API, and warns about groups the realm
 does not have. Without it, the pages say administration is not set up, and
 everything else works as before. When deployed, `deploy/start.sh` runs it from
-`KILTA_DIRECTORY_CLIENT_ID`, `KILTA_DIRECTORY_CLIENT_SECRET`,
-`KILTA_DIRECTORY_MEMBER_GROUPS`, `KILTA_DIRECTORY_BOARD_GROUPS`,
-`KILTA_DIRECTORY_ADMIN_ROLES` and `KILTA_DIRECTORY_INVITE_LIFESPAN`.
+`KILTA_DIRECTORY_CLIENT_ID` and `KILTA_DIRECTORY_CLIENT_SECRET`, and the first
+time also from `KILTA_DIRECTORY_MEMBER_GROUPS`, `KILTA_DIRECTORY_BOARD_GROUPS`,
+`KILTA_DIRECTORY_ADMIN_ROLES` and `KILTA_DIRECTORY_INVITE_LIFESPAN`. After that
+the groups, roles and lifespan are changed on the Settings page.
 
 What a lab asks its Keycloak administrators for:
 
@@ -240,16 +241,46 @@ number, a Matrix ID), and the door asks whether one may use a **capability**,
 member today, and the capability is in force today; balance does not matter.
 A credential grants nothing by itself: `door.unlock` is a privilege the board
 grants to particular members, separately from any fee. The board manages both
-on a member's page or through the API; a member sees their own. A door controller calls `POST /api/access/check` with a token
+on a member's page or through the API; a member sees their own, and may send
+in a credential of their own, which opens nothing until the board approves
+it. A door controller calls `POST /api/access/check` with a token
 carrying one of the lab's door roles (`door` by default), which reaches that
 endpoint and nothing else:
 
 ```sh
-kilta lab door-roles jyvaskyla "door"   # KILTA_DOOR_ROLES when deployed
+kilta lab door-roles jyvaskyla "door"   # or on the Settings page
 ```
+
+Each lab picks the **kinds of credential** its door takes (SSH keys, NFC
+tags, phone numbers, Matrix IDs) on the Settings page; nobody can add a kind
+the lab does not take.
 
 [docs/door-access.md](docs/door-access.md) has the rules, the API and a
 sketch of an SSH door.
+
+### Settings
+
+A lab's own people change its settings on the **Settings** page, and each
+change is recorded in `lab_setting_change` with who made it and from what to
+what, and listed on the page.
+
+- **The board**: the lab's name, default language, time zone, and the kinds
+  of credential the door takes.
+- **Account administrators** (the lab's directory admin roles): the roles
+  that make someone the board, the door's roles, the API's clients, and the
+  account administration's groups, administrator roles and invitation
+  lifespan. Not the board: it could otherwise widen its own powers past what
+  the provider gives it. Nobody can take the board or administration away
+  from themselves there; someone else has to.
+- **Whoever deploys Kilta**: the lab's addresses, its sign-in provider and
+  clients, and their secrets, with `kilta lab add`, `lab signin` and
+  `lab directory`, or `deploy/start.sh`'s environment. The page shows them
+  but never a secret.
+
+`deploy/start.sh` takes the roles, API clients and groups from the
+environment only when a lab is first set up; after that a deploy leaves them
+as they are, and `kilta lab signin` and `lab directory` change them only when
+given the flag for one.
 
 ### Bank statements
 
@@ -351,7 +382,7 @@ zone), never the server's.
 | `internal/importer` | Reading bank files into `bank.Statement`s, one package per format |
 | `internal/finance` | Storing statements and posting their payments |
 | `internal/db` | Opening and migrating databases; `controldb` and `labdb` hold the SQL and sqlc output |
-| `internal/lab` | Finding the lab for a request |
+| `internal/lab` | Finding the lab for a request, and changing its settings |
 | `internal/auth` | Who is signed in |
 | `internal/directory`, `internal/keycloak` | Who may change which groups at the provider, and a small Keycloak Admin API client |
 | `internal/i18n` | Translations and number and date formats |

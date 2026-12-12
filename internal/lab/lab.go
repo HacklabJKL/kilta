@@ -33,6 +33,8 @@ type Lab struct {
 	Q  *labdb.Queries
 	// Location is the lab's time zone.
 	Location *time.Location
+
+	registry *Registry // for changing the lab's settings; nil in some tests
 }
 
 // Today is the current day where the lab is.
@@ -171,7 +173,7 @@ func (r *Registry) wrap(ctx context.Context, row controldb.Lab, err error) (*Lab
 	if err != nil {
 		return nil, err
 	}
-	return &Lab{Lab: row, DB: conn, Q: labdb.New(conn), Location: loc}, nil
+	return &Lab{Lab: row, DB: conn, Q: labdb.New(conn), Location: loc, registry: r}, nil
 }
 
 func (r *Registry) open(ctx context.Context, slug string) (*sql.DB, error) {

@@ -169,7 +169,9 @@ gh variable set --env kilta-prod KILTA_OIDC_CLIENT_ID --body ...
 # Optional: KILTA_LAB_LANG, KILTA_OIDC_API_CLIENTS, KILTA_DOOR_ROLES
 # Optional, for account administration: KILTA_DIRECTORY_CLIENT_ID and the
 # KILTA_DIRECTORY_CLIENT_SECRET secret, then KILTA_DIRECTORY_MEMBER_GROUPS,
-# _BOARD_GROUPS, _ADMIN_ROLES and _INVITE_LIFESPAN to change the defaults
+# _BOARD_GROUPS, _ADMIN_ROLES and _INVITE_LIFESPAN to change the defaults.
+# Those roles, clients and groups only seed a new lab: after its first boot
+# they are changed on Kilta's Settings page, and a deploy leaves them be.
 ```
 
 `deploy/start.sh` explains each `KILTA_*` setting. A variable left empty is

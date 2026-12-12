@@ -24,6 +24,9 @@ import (
 // which groups it may change. The server and realm come from the lab's
 // sign-in issuer. The client secret is read from KILTA_DIRECTORY_CLIENT_SECRET,
 // or asked for, so it never appears in the shell's history or the process list.
+// The groups, roles and invitation lifespan change only when given, or when
+// the lab has no account administration yet: they are the lab's settings,
+// which can also be changed in Kilta, and a deploy must not undo that.
 func setDirectory(ctx context.Context, labs *lab.Registry, args []string) error {
 	fs := flag.NewFlagSet("lab directory", flag.ExitOnError)
 	memberGroups := fs.String("member-groups", "/members", "group paths, comma-separated, that the board manages")
@@ -39,6 +42,21 @@ func setDirectory(ctx context.Context, labs *lab.Registry, args []string) error 
 	l, err := labs.BySlug(ctx, fs.Arg(0))
 	if err != nil {
 		return err
+	}
+	if l.DirectoryClientID.Valid {
+		given := givenFlags(fs)
+		if !given["member-groups"] {
+			*memberGroups = l.DirectoryMemberGroups
+		}
+		if !given["board-groups"] {
+			*boardGroups = l.DirectoryBoardGroups
+		}
+		if !given["admin-roles"] {
+			*adminRoles = l.DirectoryAdminRoles
+		}
+		if !given["invite-lifespan"] {
+			*lifespan = time.Duration(l.DirectoryInviteSeconds) * time.Second
+		}
 	}
 	p := controldb.SetDirectoryParams{
 		MemberGroups:  strings.Join(directory.Groups(*memberGroups), ","),

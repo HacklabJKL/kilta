@@ -234,6 +234,52 @@ type Messages struct {
 	Revoke             string
 	DoorError          func(code string) string // why a change was refused
 	NoDoorUnlock       string                   // has credentials but no door.unlock today
+	// A credential a member sent in themselves, waiting for the board.
+	CredentialPending  string
+	Approve            string
+	Reject             string
+	Withdraw           string // a member taking back a credential they sent in
+	CredentialsWaiting string // the board's list of members whose credentials wait
+	// What a member sees of their own door access: never capability names.
+	YourDoorAccess func(opens bool) string // in the summary: yes or no
+	YourDoorLocked string                  // has credentials, but no door access
+	NeedsApproval  string                  // above a member's form to send one in
+	NoKindsTaken   string                  // the lab takes no kind of credential
+
+	// The lab's settings
+	Settings          string
+	SettingsIntro     string
+	General           string
+	DefaultLanguage   string
+	TimeZone          string
+	TimeZoneHelp      string
+	KindsTaken        string
+	KindsHelp         string
+	ProviderRoles     string
+	ProviderRolesHelp string
+	BoardRoles        string
+	APIClients        string
+	DoorRoles         string
+	DoorRolesHelp     string
+	MemberGroups      string
+	BoardGroups       string
+	AdminRoles        string
+	GroupsHelp        string
+	InviteHours       string
+	Deployment        string
+	DeploymentHelp    string
+	Addresses         string
+	Issuer            string
+	SignInClient      string
+	Scopes            string
+	DirectoryClient   string
+	NotSet            string
+	Saved             string
+	Setting           string
+	Was               string
+	Now               string
+	OnlyAdminsChange  string                   // the board sees settings only administrators change
+	SettingError      func(code string) string // why a setting was refused
 
 	// The member page's summary and actions
 	Summary             string

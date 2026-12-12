@@ -192,6 +192,7 @@ templ navigation(v *auth.Viewer) {
 				}
 				if v.Board || v.DirectoryAdmin {
 					@navLink("/access", i18n.T(ctx).Access)
+					@navLink("/settings", i18n.T(ctx).Settings)
 				}
 				if v.Linked() && !v.Board {
 					@navLink("/members/"+strconv.FormatInt(v.MemberID, 10), i18n.T(ctx).MyPage)

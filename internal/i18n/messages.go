@@ -226,6 +226,20 @@ var fi = Messages{
 			return "Kumoaminen"
 		case "suspense-resolved":
 			return "Kohdistettu maksu"
+		case "add_credential":
+			return "Tunniste lisätty"
+		case "request_credential":
+			return "Tunniste lähetetty hyväksyttäväksi"
+		case "approve_credential":
+			return "Tunniste hyväksytty"
+		case "withdraw_credential":
+			return "Tunnistepyyntö poistettu"
+		case "deactivate_credential":
+			return "Tunniste poistettu käytöstä"
+		case "grant_capability":
+			return "Oikeus myönnetty"
+		case "revoke_capability":
+			return "Oikeus peruttu"
 		}
 		return a
 	},
@@ -286,12 +300,84 @@ var fi = Messages{
 			return "Oikeuden nimi on pieniä kirjaimia ja pisteitä, esimerkiksi door.unlock, ja päivän pitää olla oikea päivä."
 		case "capability-held":
 			return "Jäsenellä on jo tämä oikeus."
+		case "credential-kind":
+			return "Yhdistys ei ota vastaan tämän tyyppisiä tunnisteita."
 		case "not-found":
 			return "Sitä ei löytynyt. Joku on ehkä muuttanut sitä juuri."
 		}
 		return "Muutosta ei tehty."
 	},
-	NoDoorUnlock: "Ovi ei aukea näillä tunnisteilla: jäsenellä ei ole tänään oikeutta door.unlock. Hallitus myöntää sen erikseen.",
+	NoDoorUnlock:       "Ovi ei aukea näillä tunnisteilla: jäsenellä ei ole tänään oikeutta door.unlock. Hallitus myöntää sen erikseen.",
+	CredentialPending:  "Odottaa hyväksyntää",
+	Approve:            "Hyväksy",
+	Reject:             "Hylkää",
+	Withdraw:           "Peru",
+	CredentialsWaiting: "Hyväksyntää odottavat tunnisteet",
+	YourDoorAccess: func(opens bool) string {
+		if opens {
+			return "Kyllä"
+		}
+		return "Ei"
+	},
+	YourDoorLocked: "Tunnisteesi eivät vielä avaa ovea: hallitus ei ole antanut sinulle kulkuoikeutta.",
+	NeedsApproval:  "Hallitus hyväksyy uuden tunnisteen ennen kuin sillä pääsee sisään.",
+	NoKindsTaken:   "Yhdistys ei ota vastaan yhtään tunnistetyyppiä. Ne valitaan asetuksista.",
+
+	Settings:          "Asetukset",
+	SettingsIntro:     "Muutokset tulevat voimaan heti, ja jokainen kirjataan alle.",
+	General:           "Yhdistys",
+	DefaultLanguage:   "Oletuskieli",
+	TimeZone:          "Aikavyöhyke",
+	TimeZoneHelp:      "Ratkaisee, mikä päivä on tänään: milloin maksut erääntyvät ja oikeudet alkavat. Esimerkiksi Europe/Helsinki.",
+	KindsTaken:        "Tunnisteet, joita ovi ottaa vastaan",
+	KindsHelp:         "Hallitus ja jäsenet voivat lisätä vain näitä. Muut jo lisätyt tunnisteet säilyvät.",
+	ProviderRoles:     "Roolit tunnistuspalvelussa",
+	ProviderRolesHelp: "Välilyönnein eroteltuina. Asiakasohjelman rooli kirjoitetaan client:role.",
+	BoardRoles:        "Hallituksen roolit",
+	APIClients:        "API:n asiakasohjelmat",
+	DoorRoles:         "Oven roolit",
+	DoorRolesHelp:     "Saavat vain kysyä, avaako tunniste oven. Tyhjä: vain hallitus.",
+	MemberGroups:      "Jäsenryhmät, joita hallitus hallinnoi",
+	BoardGroups:       "Ryhmät, joita vain ylläpitäjät hallinnoivat",
+	AdminRoles:        "Ylläpitäjien roolit",
+	GroupsHelp:        "Ryhmien polut pilkuin eroteltuina, esimerkiksi /members.",
+	InviteHours:       "Kutsulinkki toimii (tuntia)",
+	Deployment:        "Asennuksessa asetettu",
+	DeploymentHelp:    "Näitä muutetaan komennoilla kilta lab add, lab signin ja lab directory tai palvelimen ympäristömuuttujilla. Salaisuuksia ei näytetä.",
+	Addresses:         "Osoitteet",
+	Issuer:            "Tunnistuspalvelu",
+	SignInClient:      "Kirjautumisen asiakasohjelma",
+	Scopes:            "Laajuudet",
+	DirectoryClient:   "Tunnusten hallinnan asiakasohjelma",
+	NotSet:            "ei asetettu",
+	Saved:             "Tallennettu.",
+	Setting:           "Asetus",
+	Was:               "Oli",
+	Now:               "Nyt",
+	OnlyAdminsChange:  "Näitä muuttavat tunnusten ylläpitäjät.",
+	SettingError: func(code string) string {
+		switch code {
+		case "name":
+			return "Nimessä pitää olla 1–100 merkkiä."
+		case "language":
+			return "Tuntematon kieli."
+		case "time_zone":
+			return "Tuntematon aikavyöhyke. Käytä nimeä kuten Europe/Helsinki."
+		case "kind":
+			return "Tuntematon tunnistetyyppi."
+		case "role":
+			return "Roolin tai asiakasohjelman nimessä ei voi olla lainausmerkkejä tai merkkejä < >."
+		case "groups":
+			return "Sama ryhmä ei voi olla sekä jäsenryhmä että ylläpitäjien ryhmä."
+		case "lifespan":
+			return "Kutsun pitää olla voimassa tunnista 90 päivään."
+		case "board_lockout":
+			return "Et olisi enää hallituksessa näillä rooleilla. Pyydä jotakuta toista tekemään muutos."
+		case "admin_lockout":
+			return "Et olisi enää ylläpitäjä näillä rooleilla. Pyydä jotakuta toista tekemään muutos."
+		}
+		return "Asetusta ei tallennettu."
+	},
 
 	Summary:             "Yhteenveto",
 	Actions:             "Toiminnot",
@@ -640,6 +726,20 @@ var en = Messages{
 			return "Undo"
 		case "suspense-resolved":
 			return "Payment matched"
+		case "add_credential":
+			return "Credential added"
+		case "request_credential":
+			return "Credential sent in for approval"
+		case "approve_credential":
+			return "Credential approved"
+		case "withdraw_credential":
+			return "Credential request removed"
+		case "deactivate_credential":
+			return "Credential deactivated"
+		case "grant_capability":
+			return "Capability granted"
+		case "revoke_capability":
+			return "Capability revoked"
 		}
 		return a
 	},
@@ -700,12 +800,84 @@ var en = Messages{
 			return "A capability is lower-case words joined by dots, such as door.unlock, and the day must be a real day."
 		case "capability-held":
 			return "The member already has that capability."
+		case "credential-kind":
+			return "The lab does not take this kind of credential."
 		case "not-found":
 			return "It was not found. Someone may have just changed it."
 		}
 		return "Nothing was changed."
 	},
-	NoDoorUnlock: "These credentials do not open the door: the member does not have door.unlock today. The board grants it separately.",
+	NoDoorUnlock:       "These credentials do not open the door: the member does not have door.unlock today. The board grants it separately.",
+	CredentialPending:  "Waiting for approval",
+	Approve:            "Approve",
+	Reject:             "Reject",
+	Withdraw:           "Withdraw",
+	CredentialsWaiting: "Credentials waiting for approval",
+	YourDoorAccess: func(opens bool) string {
+		if opens {
+			return "Yes"
+		}
+		return "No"
+	},
+	YourDoorLocked: "Your credentials do not open the door yet: the board has not given you door access.",
+	NeedsApproval:  "The board approves a new credential before it opens the door.",
+	NoKindsTaken:   "The lab takes no kind of credential. They are chosen in the settings.",
+
+	Settings:          "Settings",
+	SettingsIntro:     "Changes take effect at once, and each one is recorded below.",
+	General:           "The lab",
+	DefaultLanguage:   "Default language",
+	TimeZone:          "Time zone",
+	TimeZoneHelp:      "Decides what day it is today: when fees fall due and grants start. For example Europe/Helsinki.",
+	KindsTaken:        "Credentials the door takes",
+	KindsHelp:         "The board and members can add only these. Credentials of other kinds already added are kept.",
+	ProviderRoles:     "Roles at the sign-in provider",
+	ProviderRolesHelp: "Separated by spaces. A client role is written client:role.",
+	BoardRoles:        "Board roles",
+	APIClients:        "API clients",
+	DoorRoles:         "Door roles",
+	DoorRolesHelp:     "May only ask whether a credential opens the door. Empty: only the board.",
+	MemberGroups:      "Member groups the board manages",
+	BoardGroups:       "Groups only administrators manage",
+	AdminRoles:        "Administrator roles",
+	GroupsHelp:        "Group paths separated by commas, such as /members.",
+	InviteHours:       "An invitation's link works for (hours)",
+	Deployment:        "Set when Kilta is deployed",
+	DeploymentHelp:    "These change with kilta lab add, lab signin and lab directory, or the server's environment. Secrets are never shown.",
+	Addresses:         "Addresses",
+	Issuer:            "Sign-in provider",
+	SignInClient:      "Sign-in client",
+	Scopes:            "Scopes",
+	DirectoryClient:   "Account administration client",
+	NotSet:            "not set",
+	Saved:             "Saved.",
+	Setting:           "Setting",
+	Was:               "Was",
+	Now:               "Now",
+	OnlyAdminsChange:  "Account administrators change these.",
+	SettingError: func(code string) string {
+		switch code {
+		case "name":
+			return "The name must be 1 to 100 characters."
+		case "language":
+			return "No such language."
+		case "time_zone":
+			return "No such time zone. Use a name like Europe/Helsinki."
+		case "kind":
+			return "No such kind of credential."
+		case "role":
+			return "A role or client name cannot contain quotes or < >."
+		case "groups":
+			return "A group cannot be both a member group and an administrators' group."
+		case "lifespan":
+			return "An invitation must last from an hour to 90 days."
+		case "board_lockout":
+			return "With these roles you would no longer be on the board. Ask someone else to make this change."
+		case "admin_lockout":
+			return "With these roles you would no longer be an administrator. Ask someone else to make this change."
+		}
+		return "The setting was not saved."
+	},
 
 	Summary:             "Summary",
 	Actions:             "Actions",

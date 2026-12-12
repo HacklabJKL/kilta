@@ -43,6 +43,7 @@ func Register(mux *http.ServeMux, a *auth.Auth) {
 	registerAccess(mux)
 	registerImport(mux)
 	registerFinance(mux)
+	registerSettings(mux, a)
 
 	a.Pages = auth.Pages{
 		Expired: func(w http.ResponseWriter, r *http.Request) {
@@ -165,6 +166,16 @@ func membersPage(w http.ResponseWriter, r *http.Request) {
 		case acc.Balance > 0:
 			sum.PaidAhead += acc.Balance
 		}
+	}
+	waiting, err := l.Q.PendingCredentials(ctx)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	for _, c := range waiting {
+		sum.Waiting = append(sum.Waiting, views.WaitingCredentials{
+			MemberID: c.MemberID, Name: labdb.DisplayName(c.FirstNames, c.LastName), Count: int(c.Count),
+		})
 	}
 	render(w, r, views.MembersPage(out, sum))
 }

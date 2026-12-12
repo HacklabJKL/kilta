@@ -22,7 +22,9 @@ import (
 
 // setSignIn configures a lab's OIDC client. The client secret is read from
 // KILTA_OIDC_CLIENT_SECRET, or asked for, so it never appears in the shell's
-// history or the process list.
+// history or the process list. Scopes, board roles and API clients change
+// only when given: they are the lab's settings, which can also be changed in
+// Kilta, and running this again (as every deploy does) must not undo that.
 func setSignIn(ctx context.Context, labs *lab.Registry, args []string) error {
 	fs := flag.NewFlagSet("lab signin", flag.ExitOnError)
 	scopes := fs.String("scopes", "openid profile email roles", "scopes to ask for")
@@ -35,6 +37,16 @@ func setSignIn(ctx context.Context, labs *lab.Registry, args []string) error {
 	l, err := labs.BySlug(ctx, fs.Arg(0))
 	if err != nil {
 		return err
+	}
+	given := givenFlags(fs)
+	if !given["scopes"] {
+		*scopes = l.OidcScopes
+	}
+	if !given["board-roles"] {
+		*board = l.BoardRoles
+	}
+	if !given["api-clients"] {
+		*apiClients = l.ApiClients
 	}
 	issuer := strings.TrimSuffix(fs.Arg(1), "/")
 	secret, err := clientSecret()
@@ -69,6 +81,14 @@ func setSignIn(ctx context.Context, labs *lab.Registry, args []string) error {
 		fmt.Printf("  post-logout redirect URI: https://%s/auth/signed-out\n", h)
 	}
 	return nil
+}
+
+// givenFlags are the flags given on the command line, as opposed to left
+// at their defaults.
+func givenFlags(fs *flag.FlagSet) map[string]bool {
+	given := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	return given
 }
 
 func clientSecret() (string, error) {

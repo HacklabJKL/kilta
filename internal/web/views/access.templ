@@ -12,9 +12,16 @@ import (
 // DoorAccessView is the door access section of a member's page.
 type DoorAccessView struct {
 	MemberID int64
-	// May change things: the board. A member sees their own, read only.
-	Edit         bool
+	// May change things: the board. A member sees their own credentials and
+	// whether they may open the door, but not capabilities by name.
+	Edit bool
+	// The member themselves, not on the board: may send in a credential,
+	// which waits for the board's approval, and take it back.
+	Request      bool
 	Today        date.Date
+	// The kinds of credential the lab takes; none if it does not run its
+	// door with Kilta.
+	Kinds        []string
 	Credentials  []CredentialLine
 	Capabilities []CapabilityLine
 	// Why the last change was refused, as a code for i18n's DoorError;
@@ -22,6 +29,8 @@ type DoorAccessView struct {
 	Error string
 	// Has an active credential but not door.unlock today, so cannot get in.
 	Locked bool
+	// How many credentials wait for the board's approval.
+	Waiting int
 	// Has door.unlock today.
 	Opens bool
 }
@@ -44,6 +53,8 @@ type CredentialLine struct {
 	Value  string
 	Label  string
 	Active bool
+	// Sent in by the member and waiting for the board; never also Active.
+	Pending bool
 }
 
 // CapabilityLine is one grant of a capability.
@@ -70,6 +81,10 @@ func shortValue(c CredentialLine) string {
 	return typ + " " + body
 }
 
+func (d DoorAccessView) credentialPath(c CredentialLine, rest string) templ.SafeURL {
+	return d.path("/credentials/" + strconv.FormatInt(c.ID, 10) + rest)
+}
+
 func (d DoorAccessView) path(rest string) templ.SafeURL {
 	return templ.URL("/members/" + strconv.FormatInt(d.MemberID, 10) + rest)
 }
@@ -93,14 +108,24 @@ templ DoorAccess(d DoorAccessView) {
 					padding: 0.6rem 0.9rem; border: 1px solid var(--debt); border-radius: 5px;
 					color: var(--debt); background: var(--card);
 				}
+				td.pending { color: var(--accent); }
+				.request { margin: 1rem 0; }
+				.request summary { cursor: pointer; color: var(--accent); }
+				.request p { margin: 0.5rem 0 0; font-size: 0.9rem; }
+				.request form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: 0.75rem 1rem; margin: 0.6rem 0; }
+				.request label { display: flex; flex-direction: column; font-size: 0.8rem; color: var(--soft); gap: 0.2rem; }
+				.request label.wide, .request .actions { grid-column: 1 / -1; }
+				.request .actions button { border-color: var(--accent); background: var(--accent); color: var(--card); }
 			}
 		</style>
 		<h2>{ i18n.T(ctx).DoorAccess }</h2>
 		if d.Error != "" {
 			<p class="error" role="alert">{ i18n.T(ctx).DoorError(d.Error) }</p>
 		}
-		if d.Locked {
+		if d.Locked && d.Edit {
 			<p class="warning" role="status">{ i18n.T(ctx).NoDoorUnlock }</p>
+		} else if d.Locked {
+			<p class="warning" role="status">{ i18n.T(ctx).YourDoorLocked }</p>
 		}
 		<h3>{ i18n.T(ctx).Credentials }</h3>
 		if len(d.Credentials) == 0 {
@@ -114,7 +139,7 @@ templ DoorAccess(d DoorAccessView) {
 							<th>{ i18n.T(ctx).CredentialValue }</th>
 							<th>{ i18n.T(ctx).CredentialLabel }</th>
 							<th>{ i18n.T(ctx).CredentialState }</th>
-							if d.Edit {
+							if d.Edit || d.Request {
 								<th></th>
 							}
 						</tr>
@@ -125,17 +150,30 @@ templ DoorAccess(d DoorAccessView) {
 								<td>{ i18n.T(ctx).CredentialKind(c.Kind) }</td>
 								<td><code title={ c.Value }>{ shortValue(c) }</code></td>
 								<td>{ c.Label }</td>
-								if c.Active {
-									<td class="credit">{ i18n.T(ctx).CredentialActive }</td>
-								} else {
-									<td>{ i18n.T(ctx).CredentialInactive }</td>
+								switch {
+									case c.Active:
+										<td class="credit">{ i18n.T(ctx).CredentialActive }</td>
+									case c.Pending:
+										<td class="pending">{ i18n.T(ctx).CredentialPending }</td>
+									default:
+										<td>{ i18n.T(ctx).CredentialInactive }</td>
 								}
-								if d.Edit {
+								if d.Edit || d.Request {
 									<td>
-										if c.Active {
-											<form method="post" action={ d.path("/credentials/" + strconv.FormatInt(c.ID, 10) + "/deactivate") }>
-												<button type="submit">{ i18n.T(ctx).Deactivate }</button>
-											</form>
+										switch {
+											case d.Edit && c.Active:
+												<form method="post" action={ d.credentialPath(c, "/deactivate") }>
+													<button type="submit">{ i18n.T(ctx).Deactivate }</button>
+												</form>
+											case d.Edit && c.Pending:
+												<form method="post">
+													<button type="submit" formaction={ d.credentialPath(c, "/approve") }>{ i18n.T(ctx).Approve }</button>
+													<button type="submit" formaction={ d.credentialPath(c, "/withdraw") }>{ i18n.T(ctx).Reject }</button>
+												</form>
+											case c.Pending:
+												<form method="post" action={ d.credentialPath(c, "/withdraw") }>
+													<button type="submit">{ i18n.T(ctx).Withdraw }</button>
+												</form>
 										}
 									</td>
 								}
@@ -145,6 +183,18 @@ templ DoorAccess(d DoorAccessView) {
 				</table>
 			</div>
 		}
+		if d.Request && len(d.Kinds) > 0 {
+			@requestForm(d)
+		}
+		if d.Edit {
+			@capabilities(d)
+		}
+	</section>
+}
+
+// capabilities is the board's list of a member's grants. A member does not
+// see it: whether they may open the door is in the summary, in plain words.
+templ capabilities(d DoorAccessView) {
 		<h3>{ i18n.T(ctx).Capabilities }</h3>
 		if len(d.Capabilities) == 0 {
 			<div class="empty">{ i18n.T(ctx).NoCapabilities }</div>
@@ -187,17 +237,37 @@ templ DoorAccess(d DoorAccessView) {
 				</table>
 			</div>
 		}
-	</section>
+}
+
+// requestForm is the member's own form to send in a credential, which waits
+// for the board. It is open when the last one was refused, to say why.
+templ requestForm(d DoorAccessView) {
+	<details class="request" open?={ d.Error != "" }>
+		<summary>{ i18n.T(ctx).AddCredential }</summary>
+		<p class="muted">{ i18n.T(ctx).NeedsApproval }</p>
+		@credentialFields(d, i18n.T(ctx).AddCredential, "")
+	</details>
 }
 
 // credentialForm and capabilityForm are the board's door access forms, shown
 // one at a time at the top of the member's page like the other forms.
 templ credentialForm(d DoorAccessView) {
+	if len(d.Kinds) == 0 {
+		<p class="help">{ i18n.T(ctx).NoKindsTaken } <a href="/settings#door">{ i18n.T(ctx).Settings }</a></p>
+	} else {
+		@credentialFields(d, i18n.T(ctx).AddCredential, MemberPath(d.MemberID))
+	}
+}
+
+// credentialFields is the form to add a credential: for the board, with a
+// way back (cancel); for a member, inside their door access section, with
+// none.
+templ credentialFields(d DoorAccessView, submit, cancel string) {
 	<form method="post" action={ d.path("/credentials") }>
 		<label>
 			{ i18n.T(ctx).Kind }
 			<select name="kind">
-				for _, k := range access.Kinds {
+				for _, k := range d.Kinds {
 					<option value={ k }>{ i18n.T(ctx).CredentialKind(k) }</option>
 				}
 			</select>
@@ -210,7 +280,7 @@ templ credentialForm(d DoorAccessView) {
 			{ i18n.T(ctx).CredentialValue }
 			<textarea name="value" rows="2" required autocomplete="off" spellcheck="false"></textarea>
 		</label>
-		@formActions(i18n.T(ctx).AddCredential, MemberPath(d.MemberID))
+		@formActions(submit, cancel)
 	</form>
 }
 

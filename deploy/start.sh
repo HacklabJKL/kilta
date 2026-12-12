@@ -8,10 +8,12 @@
 #   3. Add the lab named in KILTA_LAB_SLUG if it does not exist yet. This is
 #      how the first lab is made, since the container has no shell to run
 #      `kilta lab add` in.
-#   4. If KILTA_OIDC_ISSUER is set, (re)apply that lab's sign-in settings,
-#      and if KILTA_DOOR_ROLES is set, its door roles. If
-#      KILTA_DIRECTORY_CLIENT_ID is set too, (re)apply its account
-#      administration settings.
+#   4. If KILTA_OIDC_ISSUER is set, (re)apply that lab's provider and
+#      client, and if KILTA_DIRECTORY_CLIENT_ID is set too, its account
+#      administration client. The lab's roles, API clients, groups and
+#      invitation lifespan are taken from the environment only the first
+#      time; after that they are changed on Kilta's Settings page, and a
+#      deploy leaves them as they are.
 #   5. Run the server under Litestream, which streams every database to the
 #      bucket until the server exits.
 #
@@ -35,8 +37,10 @@
 #   KILTA_DIRECTORY_INVITE_LIFESPAN (168h)     its account administration
 #   KILTA_ACCRUE=1 (optional)                  post recurring charges daily
 #   KILTA_DOOR_ROLES (optional)                provider roles, space-separated, that may
-#                                              check door access; when unset, kept as is
-#                                              (a new lab starts with `door`)
+#                                              check door access, for a new lab (which
+#                                              otherwise starts with `door`)
+#
+# Settings marked "first time" above are seeds: change them in Kilta later.
 #
 # Everything in the bucket lives under kilta/, one folder per database file.
 set -eu
@@ -80,6 +84,11 @@ lab_slugs() {
 	fi
 }
 
+# Whether a lab's column is still NULL: a setting not made yet. The slug is
+# checked by kilta (lower case letters, digits and dashes), so it is safe here.
+unset_in_lab() {
+	[ "$(sqlite3 -readonly "$data/kilta.db" "SELECT $2 IS NULL FROM lab WHERE slug = '$1'")" = 1 ]
+}
 databases() {
 	echo kilta.db
 	for slug in $(lab_slugs); do
@@ -100,29 +109,36 @@ if [ -n "${KILTA_LAB_SLUG:-}" ] && ! lab_slugs | grep -qx "$KILTA_LAB_SLUG"; the
 	# shellcheck disable=SC2086 # the hosts are meant to split
 	kilta lab add -lang "${KILTA_LAB_LANG:-fi}" "$KILTA_LAB_SLUG" "$KILTA_LAB_NAME" $KILTA_LAB_HOSTS
 	write_config $(databases)
+	if [ -n "${KILTA_DOOR_ROLES+set}" ]; then
+		kilta lab door-roles "$KILTA_LAB_SLUG" "$KILTA_DOOR_ROLES"
+	fi
 fi
 
 if [ -n "${KILTA_LAB_SLUG:-}" ] && [ -n "${KILTA_OIDC_ISSUER:-}" ]; then
 	# A provider that is down should not keep the register down with it: the
 	# settings from the last successful boot are still in kilta.db.
-	kilta lab signin -api-clients "${KILTA_OIDC_API_CLIENTS:-}" \
-		"$KILTA_LAB_SLUG" "$KILTA_OIDC_ISSUER" "${KILTA_OIDC_CLIENT_ID:?}" </dev/null ||
+	# The API clients only the first time: after that they are a setting.
+	set --
+	if unset_in_lab "$KILTA_LAB_SLUG" oidc_issuer; then
+		set -- -api-clients "${KILTA_OIDC_API_CLIENTS:-}"
+	fi
+	kilta lab signin "$@" "$KILTA_LAB_SLUG" "$KILTA_OIDC_ISSUER" "${KILTA_OIDC_CLIENT_ID:?}" </dev/null ||
 		echo "kilta-start: could not apply the sign-in settings; keeping the previous ones" >&2
 fi
 
 if [ -n "${KILTA_LAB_SLUG:-}" ] && [ -n "${KILTA_OIDC_ISSUER:-}" ] && [ -n "${KILTA_DIRECTORY_CLIENT_ID:-}" ]; then
-	kilta lab directory \
-		-member-groups "${KILTA_DIRECTORY_MEMBER_GROUPS:-/members}" \
-		-board-groups "${KILTA_DIRECTORY_BOARD_GROUPS:-/board}" \
-		-admin-roles "${KILTA_DIRECTORY_ADMIN_ROLES:-realm-management:realm-admin}" \
-		-invite-lifespan "${KILTA_DIRECTORY_INVITE_LIFESPAN:-168h}" \
-		"$KILTA_LAB_SLUG" "$KILTA_DIRECTORY_CLIENT_ID" </dev/null ||
+	# The groups, roles and lifespan only the first time, as above.
+	set --
+	if unset_in_lab "$KILTA_LAB_SLUG" directory_client_id; then
+		set -- -member-groups "${KILTA_DIRECTORY_MEMBER_GROUPS:-/members}" \
+			-board-groups "${KILTA_DIRECTORY_BOARD_GROUPS:-/board}" \
+			-admin-roles "${KILTA_DIRECTORY_ADMIN_ROLES:-realm-management:realm-admin}" \
+			-invite-lifespan "${KILTA_DIRECTORY_INVITE_LIFESPAN:-168h}"
+	fi
+	kilta lab directory "$@" "$KILTA_LAB_SLUG" "$KILTA_DIRECTORY_CLIENT_ID" </dev/null ||
 		echo "kilta-start: could not apply the account administration settings; keeping the previous ones" >&2
 fi
 
-if [ -n "${KILTA_LAB_SLUG:-}" ] && [ -n "${KILTA_DOOR_ROLES+set}" ]; then
-	kilta lab door-roles "$KILTA_LAB_SLUG" "$KILTA_DOOR_ROLES"
-fi
 
 kilta lab list
 accrue=""

@@ -42,7 +42,7 @@ func TestCredentialsAndTheDoor(t *testing.T) {
 
 	// Adding a key keeps its comment as the label, and grants nothing: the
 	// door stays shut until the board grants door.unlock.
-	if err := labdb.AddCredential(ctx, conn, alice, labdb.NewCredential{Kind: "ssh", Value: sshKey + " alice@laptop"}, ch); err != nil {
+	if err := labdb.AddCredential(ctx, conn, alice, labdb.NewCredential{Kind: "ssh", Value: sshKey + " alice@laptop", Taken: access.Kinds}, ch); err != nil {
 		t.Fatal(err)
 	}
 	creds, _ := q.CredentialsOfMember(ctx, alice)
@@ -68,16 +68,23 @@ func TestCredentialsAndTheDoor(t *testing.T) {
 
 	// The same key again, by Alice or by Bob, is refused.
 	for _, who := range []int64{alice, bob} {
-		err := labdb.AddCredential(ctx, conn, who, labdb.NewCredential{Kind: "ssh", Value: sshKey + " other comment"}, ch)
+		err := labdb.AddCredential(ctx, conn, who, labdb.NewCredential{Kind: "ssh", Value: sshKey + " other comment", Taken: access.Kinds}, ch)
 		if !errors.Is(err, labdb.ErrConflict) {
 			t.Errorf("member %d adding a held key: %v", who, err)
 		}
 	}
-	if err := labdb.AddCredential(ctx, conn, alice, labdb.NewCredential{Kind: "pin", Value: "1234"}, ch); !errors.Is(err, access.ErrInvalid) {
+	// Only a kind the lab takes is accepted.
+	if err := labdb.AddCredential(ctx, conn, alice, labdb.NewCredential{Kind: "nfc", Value: "04FF", Taken: []string{"ssh"}}, ch); !errors.Is(err, access.ErrKindNotTaken) {
+		t.Errorf("a kind the lab does not take: %v", err)
+	}
+	if err := labdb.RequestCredential(ctx, conn, alice, labdb.NewCredential{Kind: "nfc", Value: "04FF"}, ch); !errors.Is(err, access.ErrKindNotTaken) {
+		t.Errorf("a lab that takes no kind: %v", err)
+	}
+	if err := labdb.AddCredential(ctx, conn, alice, labdb.NewCredential{Kind: "pin", Value: "1234", Taken: access.Kinds}, ch); !errors.Is(err, access.ErrInvalid) {
 		t.Errorf("an unknown kind: %v", err)
 	}
 
-	if err := labdb.AddCredential(ctx, conn, alice, labdb.NewCredential{Kind: "nfc", Value: "04A2B3C4", Label: "tag"}, ch); err != nil {
+	if err := labdb.AddCredential(ctx, conn, alice, labdb.NewCredential{Kind: "nfc", Value: "04A2B3C4", Label: "tag", Taken: access.Kinds}, ch); err != nil {
 		t.Fatal(err)
 	}
 
@@ -91,12 +98,12 @@ func TestCredentialsAndTheDoor(t *testing.T) {
 	if err := labdb.DeactivateCredential(ctx, conn, bob, creds[0].ID, ch); !errors.Is(err, labdb.ErrNotFound) {
 		t.Errorf("deactivating someone else's credential: %v", err)
 	}
-	err = labdb.AddCredential(ctx, conn, bob, labdb.NewCredential{Kind: "ssh", Value: sshKey}, ch)
+	err = labdb.AddCredential(ctx, conn, bob, labdb.NewCredential{Kind: "ssh", Value: sshKey, Taken: access.Kinds}, ch)
 	if !errors.Is(err, labdb.ErrConflict) {
 		t.Errorf("Bob adding Alice's deactivated key: %v", err)
 	}
 	// Alice adding it again makes it active again, keeping its label.
-	if err := labdb.AddCredential(ctx, conn, alice, labdb.NewCredential{Kind: "ssh", Value: sshKey}, ch); err != nil {
+	if err := labdb.AddCredential(ctx, conn, alice, labdb.NewCredential{Kind: "ssh", Value: sshKey, Taken: access.Kinds}, ch); err != nil {
 		t.Fatal(err)
 	}
 	creds, _ = q.CredentialsOfMember(ctx, alice)
@@ -168,11 +175,89 @@ func TestTheDoorAsksAboutMembershipOnTheDay(t *testing.T) {
 		t.Fatal(err)
 	}
 	today := date.Must("2026-11-18")
-	if err := labdb.AddCredential(ctx, conn, applicant, labdb.NewCredential{Kind: "phone", Value: "+358401234567"}, labdb.Change{Actor: "test"}); err != nil {
+	if err := labdb.AddCredential(ctx, conn, applicant, labdb.NewCredential{Kind: "phone", Value: "+358401234567", Taken: access.Kinds}, labdb.Change{Actor: "test"}); err != nil {
 		t.Fatal(err)
 	}
 	d, err := labdb.CheckAccess(ctx, q, "phone", "+358401234567", access.DoorUnlock, today)
 	if err != nil || d.Allowed || d.Reason != access.MembershipNotActive || d.MemberID != applicant {
 		t.Errorf("an applicant: %+v %v", d, err)
+	}
+}
+
+func TestCredentialsMembersSendIn(t *testing.T) {
+	ctx := context.Background()
+	conn := open(t)
+	q := labdb.New(conn)
+	joined := date.Must("2026-01-15")
+	alice, err := labdb.AddMember(ctx, conn, labdb.NewMember{FirstNames: "Alice", JoinedOn: &joined})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch := labdb.Change{Actor: "test"}
+	tag := labdb.NewCredential{Kind: "nfc", Value: "04A2", Taken: access.Kinds}
+	state := func() (active, pending int64, n int) {
+		t.Helper()
+		creds, err := q.CredentialsOfMember(ctx, alice)
+		if err != nil || len(creds) > 1 {
+			t.Fatalf("credentials = %+v, %v", creds, err)
+		}
+		if len(creds) == 0 {
+			return 0, 0, 0
+		}
+		return creds[0].Active, creds[0].Pending, 1
+	}
+
+	if err := labdb.RequestCredential(ctx, conn, alice, tag, ch); err != nil {
+		t.Fatal(err)
+	}
+	if a, p, _ := state(); a != 0 || p != 1 {
+		t.Fatalf("sent in: active %d pending %d", a, p)
+	}
+	if err := labdb.RequestCredential(ctx, conn, alice, tag, ch); !errors.Is(err, labdb.ErrConflict) {
+		t.Errorf("sending it in twice: %v", err)
+	}
+	// Deactivating one that waits removes it, as withdrawing does.
+	if err := labdb.DeactivateCredential(ctx, conn, alice, 1, ch); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, n := state(); n != 0 {
+		t.Error("deactivating a credential that waits kept it")
+	}
+
+	// The board adding one that waits approves it.
+	labdb.RequestCredential(ctx, conn, alice, tag, ch)
+	if err := labdb.AddCredential(ctx, conn, alice, tag, ch); err != nil {
+		t.Fatal(err)
+	}
+	creds, _ := q.CredentialsOfMember(ctx, alice)
+	id := creds[0].ID
+	if a, p, _ := state(); a != 1 || p != 0 {
+		t.Fatalf("added by the board: active %d pending %d", a, p)
+	}
+	if err := labdb.ApproveCredential(ctx, conn, alice, id, ch); err != nil {
+		t.Errorf("approving an active one changes nothing: %v", err)
+	}
+	if err := labdb.WithdrawCredential(ctx, conn, alice, id, ch); !errors.Is(err, labdb.ErrNotFound) {
+		t.Errorf("withdrawing an active one: %v", err)
+	}
+
+	// One the member lost waits for approval again when they send it in.
+	if err := labdb.DeactivateCredential(ctx, conn, alice, id, ch); err != nil {
+		t.Fatal(err)
+	}
+	if err := labdb.ApproveCredential(ctx, conn, alice, id, ch); !errors.Is(err, labdb.ErrNotFound) {
+		t.Errorf("approving a deactivated one: %v", err)
+	}
+	if err := labdb.RequestCredential(ctx, conn, alice, tag, ch); err != nil {
+		t.Fatal(err)
+	}
+	if a, p, _ := state(); a != 0 || p != 1 {
+		t.Fatalf("a lost one sent in again: active %d pending %d", a, p)
+	}
+	if err := labdb.ApproveCredential(ctx, conn, alice, id, ch); err != nil {
+		t.Fatal(err)
+	}
+	if a, p, _ := state(); a != 1 || p != 0 {
+		t.Errorf("approved: active %d pending %d", a, p)
 	}
 }

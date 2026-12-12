@@ -1,0 +1,242 @@
+package views
+
+import (
+	"slices"
+	"strconv"
+
+	"github.com/HacklabJKL/kilta/internal/access"
+	"github.com/HacklabJKL/kilta/internal/i18n"
+	"github.com/HacklabJKL/kilta/internal/timestamp"
+)
+
+// SettingsView is the lab's settings page. The board changes the lab's own
+// settings; account administrators change who is who at the provider.
+// Whatever someone may not change, they see.
+type SettingsView struct {
+	Flash *Flash
+	// May change the name, language, time zone and credential kinds: the board.
+	EditLab bool
+	// May change roles and account administration: account administrators.
+	EditRoles bool
+
+	Name, Language, TimeZone string
+	Kinds                    []string // the kinds the lab takes
+
+	BoardRoles, APIClients, DoorRoles string
+
+	// Account administration; the rest is shown only when Directory is set.
+	Directory                 bool
+	MemberGroups, BoardGroups string // comma-separated
+	AdminRoles                string
+	InviteHours               int64
+
+	// Set when Kilta is deployed; shown, never changed here.
+	Hosts                                     []string
+	Issuer, ClientID, Scopes, DirectoryClient string
+
+	Changes []SettingChangeLine
+}
+
+// SettingChangeLine is one recorded change to a setting.
+type SettingChangeLine struct {
+	At              timestamp.Time
+	Actor           string
+	Setting         string
+	Old, New        string
+}
+
+templ SettingsPage(v SettingsView) {
+	@Layout(i18n.T(ctx).Settings) {
+		@formStyles()
+		<style>
+			@scope (.settings) {
+				:scope > section { margin-bottom: 2rem; }
+				fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; }
+				fieldset label { flex-direction: row; align-items: center; gap: 0.4rem; font-size: 0.95rem; color: var(--ink); }
+				fieldset legend { font-size: 0.8rem; color: var(--soft); margin-bottom: 0.3rem; padding: 0; }
+				dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 1rem; margin: 0.6rem 0; }
+				dt { color: var(--soft); }
+				dd { margin: 0; overflow-wrap: anywhere; }
+				code { font-family: var(--mono); font-size: 0.85rem; }
+				.flash { padding: 0.6rem 0.9rem; border-radius: 5px; border: 1px solid var(--rule); background: var(--card); margin: 1rem 0; }
+				.flash.good { border-left: 4px solid var(--credit); }
+				.flash.bad { border-color: var(--debt); color: var(--debt); }
+				td.value { font-family: var(--mono); font-size: 0.8rem; overflow-wrap: anywhere; }
+			}
+		</style>
+		<div class="settings">
+			<h2>{ i18n.T(ctx).Settings }</h2>
+			<p class="muted">{ i18n.T(ctx).SettingsIntro }</p>
+			if v.Flash != nil {
+				<div class={ "flash", templ.KV("good", v.Flash.OK), templ.KV("bad", !v.Flash.OK) } role="status">{ v.Flash.Text }</div>
+			}
+			@labSettings(v)
+			@doorSettings(v)
+			@roleSettings(v)
+			@deploymentSettings(v)
+			@settingChanges(v.Changes)
+		</div>
+	}
+}
+
+templ labSettings(v SettingsView) {
+	<section id="lab" class="board">
+		<h3>{ i18n.T(ctx).General }</h3>
+		if v.EditLab {
+			<form method="post" action="/settings/lab">
+				<label>{ i18n.T(ctx).Name }<input name="name" value={ v.Name } required maxlength="100"/></label>
+				<label>
+					{ i18n.T(ctx).DefaultLanguage }
+					<select name="language">
+						for _, l := range i18n.Languages {
+							<option value={ string(l) } selected?={ string(l) == v.Language }>{ i18n.For(l).LanguageName }</option>
+						}
+					</select>
+				</label>
+				<label>{ i18n.T(ctx).TimeZone }<input name="tz" value={ v.TimeZone } required autocomplete="off" spellcheck="false"/></label>
+				<p class="help">{ i18n.T(ctx).TimeZoneHelp }</p>
+				@formActions(i18n.T(ctx).Save, "")
+			</form>
+		} else {
+			<dl>
+				<dt>{ i18n.T(ctx).Name }</dt><dd>{ v.Name }</dd>
+				<dt>{ i18n.T(ctx).DefaultLanguage }</dt><dd>{ i18n.For(i18n.Lang(v.Language)).LanguageName }</dd>
+				<dt>{ i18n.T(ctx).TimeZone }</dt><dd>{ v.TimeZone }</dd>
+			</dl>
+		}
+	</section>
+}
+
+templ doorSettings(v SettingsView) {
+	<section id="door" class="board">
+		<h3>{ i18n.T(ctx).DoorAccess }</h3>
+		if v.EditLab {
+			<form method="post" action="/settings/door">
+				<fieldset class="wide">
+					<legend>{ i18n.T(ctx).KindsTaken }</legend>
+					for _, k := range access.Kinds {
+						<label><input type="checkbox" name="kind" value={ k } checked?={ slices.Contains(v.Kinds, k) }/>{ i18n.T(ctx).CredentialKind(k) }</label>
+					}
+				</fieldset>
+				<p class="help">{ i18n.T(ctx).KindsHelp }</p>
+				@formActions(i18n.T(ctx).Save, "")
+			</form>
+		} else {
+			<dl>
+				<dt>{ i18n.T(ctx).KindsTaken }</dt>
+				<dd>
+					for i, k := range v.Kinds {
+						if i > 0 {
+							{ ", " }
+						}
+						{ i18n.T(ctx).CredentialKind(k) }
+					}
+				</dd>
+			</dl>
+		}
+	</section>
+}
+
+// roleSettings are who is who at the provider. The board sees them but
+// cannot change them: that would let the board widen its own powers.
+templ roleSettings(v SettingsView) {
+	<section id="roles" class="board">
+		<h3>{ i18n.T(ctx).ProviderRoles }</h3>
+		if v.EditRoles {
+			<form method="post" action="/settings/roles">
+				<label>{ i18n.T(ctx).BoardRoles }<input name="board" value={ v.BoardRoles } autocomplete="off" spellcheck="false"/></label>
+				<label>{ i18n.T(ctx).APIClients }<input name="api" value={ v.APIClients } autocomplete="off" spellcheck="false"/></label>
+				<label>{ i18n.T(ctx).DoorRoles }<input name="door" value={ v.DoorRoles } autocomplete="off" spellcheck="false"/></label>
+				<p class="help">{ i18n.T(ctx).ProviderRolesHelp } { i18n.T(ctx).DoorRolesHelp }</p>
+				@formActions(i18n.T(ctx).Save, "")
+			</form>
+			if v.Directory {
+				<form method="post" action="/settings/directory">
+					<label>{ i18n.T(ctx).MemberGroups }<input name="member-groups" value={ v.MemberGroups } autocomplete="off" spellcheck="false"/></label>
+					<label>{ i18n.T(ctx).BoardGroups }<input name="board-groups" value={ v.BoardGroups } autocomplete="off" spellcheck="false"/></label>
+					<label>{ i18n.T(ctx).AdminRoles }<input name="admin-roles" value={ v.AdminRoles } autocomplete="off" spellcheck="false"/></label>
+					<label>{ i18n.T(ctx).InviteHours }<input type="number" name="invite-hours" min="1" max="2160" value={ strconv.FormatInt(v.InviteHours, 10) } required/></label>
+					<p class="help">{ i18n.T(ctx).GroupsHelp }</p>
+					@formActions(i18n.T(ctx).Save, "")
+				</form>
+			}
+		} else {
+			<p class="help">{ i18n.T(ctx).OnlyAdminsChange }</p>
+			<dl>
+				<dt>{ i18n.T(ctx).BoardRoles }</dt><dd><code>{ v.BoardRoles }</code></dd>
+				<dt>{ i18n.T(ctx).APIClients }</dt><dd><code>{ v.APIClients }</code></dd>
+				<dt>{ i18n.T(ctx).DoorRoles }</dt><dd><code>{ v.DoorRoles }</code></dd>
+				if v.Directory {
+					<dt>{ i18n.T(ctx).MemberGroups }</dt><dd><code>{ v.MemberGroups }</code></dd>
+					<dt>{ i18n.T(ctx).BoardGroups }</dt><dd><code>{ v.BoardGroups }</code></dd>
+					<dt>{ i18n.T(ctx).AdminRoles }</dt><dd><code>{ v.AdminRoles }</code></dd>
+					<dt>{ i18n.T(ctx).InviteHours }</dt><dd>{ strconv.FormatInt(v.InviteHours, 10) }</dd>
+				}
+			</dl>
+		}
+	</section>
+}
+
+templ deploymentSettings(v SettingsView) {
+	<section id="deployment" class="board">
+		<h3>{ i18n.T(ctx).Deployment }</h3>
+		<p class="help">{ i18n.T(ctx).DeploymentHelp }</p>
+		<dl>
+			<dt>{ i18n.T(ctx).Addresses }</dt>
+			<dd>
+				for i, h := range v.Hosts {
+					if i > 0 {
+						<br/>
+					}
+					<code>{ h }</code>
+				}
+			</dd>
+			<dt>{ i18n.T(ctx).Issuer }</dt><dd>@orNotSet(v.Issuer)</dd>
+			<dt>{ i18n.T(ctx).SignInClient }</dt><dd>@orNotSet(v.ClientID)</dd>
+			<dt>{ i18n.T(ctx).Scopes }</dt><dd>@orNotSet(v.Scopes)</dd>
+			<dt>{ i18n.T(ctx).DirectoryClient }</dt><dd>@orNotSet(v.DirectoryClient)</dd>
+		</dl>
+	</section>
+}
+
+templ orNotSet(s string) {
+	if s == "" {
+		<span class="muted">{ i18n.T(ctx).NotSet }</span>
+	} else {
+		<code>{ s }</code>
+	}
+}
+
+templ settingChanges(changes []SettingChangeLine) {
+	<section id="changes">
+		<h3>{ i18n.T(ctx).RecentChanges }</h3>
+		if len(changes) == 0 {
+			<div class="empty">{ i18n.T(ctx).NoHistory }</div>
+		} else {
+			<div class="scroll">
+				<table>
+					<thead>
+						<tr>
+							<th>{ i18n.T(ctx).When }</th>
+							<th>{ i18n.T(ctx).Who }</th>
+							<th>{ i18n.T(ctx).Setting }</th>
+							<th>{ i18n.T(ctx).Was }</th>
+							<th>{ i18n.T(ctx).Now }</th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, c := range changes {
+							<tr>
+								<td class="muted">{ when(ctx, c.At.Time) }</td>
+								<td>{ c.Actor }</td>
+								<td><code>{ c.Setting }</code></td>
+								<td class="value">{ c.Old }</td>
+								<td class="value">{ c.New }</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+	</section>
+}
