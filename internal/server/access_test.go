@@ -3,13 +3,16 @@ package server_test
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 
+	"github.com/HacklabJKL/kilta/internal/access"
 	"github.com/HacklabJKL/kilta/internal/db/controldb"
+	"github.com/HacklabJKL/kilta/internal/db/labdb"
 )
 
 const doorKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBi5ZHnJ1MXb6xBjJsYSu5CsIK9hW/uIo3Wz0Yb2cRfV"
@@ -255,11 +258,16 @@ func TestMembersSeeTheirOwnCredentialsOnly(t *testing.T) {
 	if res.Request.URL.Path != "/members/1" || !strings.Contains(page, "04-OWN-TAG") || strings.Contains(page, "04-OTHER-TAG") {
 		t.Errorf("a member's own page at %s should list their own tag only", res.Request.URL)
 	}
-	if strings.Contains(page, `action="/members/1/credentials"`) {
-		t.Error("a member who is not on the board sees the form to add credentials")
+	if strings.Contains(page, "?do=credential") || strings.Contains(page, "/deactivate") {
+		t.Error("a member who is not on the board sees the board's credential forms")
 	}
 	if !strings.Contains(page, "do not open the door") {
 		t.Error("a member with a tag but no door.unlock is not told the door will not open")
+	}
+	// What a member sees of their door access is in plain words, never the
+	// names of capabilities.
+	if strings.Contains(page, "door.unlock") || strings.Contains(page, "Capabilities") {
+		t.Error("a member's own page names capabilities")
 	}
 	if _, body := fetch(t, c, w.jklURL+"/api/members/1"); !strings.Contains(body, "04-OWN-TAG") {
 		t.Errorf("the API does not show a member their own credentials: %s", body)
@@ -348,20 +356,166 @@ func TestTheBoardManagesDoorAccessOnTheMemberPage(t *testing.T) {
 	}
 }
 
-func TestOnlyTheBoardPostsDoorAccessForms(t *testing.T) {
+func TestMembersSendInCredentialsTheBoardApproves(t *testing.T) {
+	ctx := context.Background()
 	w := newWorld(t)
 	w.link(t, 1, w.idp.Subject)
 	c := browser(t)
 	fetch(t, c, w.jklURL+"/")
-	res, err := c.PostForm(w.jklURL+"/members/1/credentials", url.Values{"kind": {"nfc"}, "value": {"04-MINE"}})
+	post := func(path string, values url.Values) (*http.Response, string) {
+		t.Helper()
+		res, err := c.PostForm(w.jklURL+path, values)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return res, string(b)
+	}
+	board := w.idp.AccessToken("board-member", "kilta-cli", []string{"board"})
+	call := func(token, method, path, body string) (int, string) {
+		t.Helper()
+		req, _ := http.NewRequest(method, w.jklURL+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Content-Type", "application/json")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return res.StatusCode, string(b)
+	}
+	check := func() string {
+		t.Helper()
+		_, body := call(board, "POST", "/api/access/check", `{"kind":"nfc","value":"04-MINE"}`)
+		var r checkResult
+		json.Unmarshal([]byte(body), &r)
+		return r.Reason
+	}
+	// The member already has door.unlock, so only approval stands between
+	// their tag and the door.
+	if code, body := call(board, "POST", "/api/members/1/capabilities", `{"capability":"door.unlock"}`); code != 200 {
+		t.Fatalf("granting door.unlock: %d %s", code, body)
+	}
+	if _, page := fetch(t, c, w.jklURL+"/members/1"); !strings.Contains(page, "<dd>Yes</dd>") || strings.Contains(page, "door.unlock") {
+		t.Error("a member with door access is not told so in plain words")
+	}
+
+	res, page := post("/members/1/credentials", url.Values{"kind": {"nfc"}, "value": {"04-MINE"}, "label": {"keyring"}})
+	if res.StatusCode != 200 || res.Request.URL.Path != "/members/1" {
+		t.Fatalf("sending in a tag: %d at %s", res.StatusCode, res.Request.URL)
+	}
+	if !strings.Contains(page, "Waiting for approval") || !strings.Contains(page, `action="/members/1/credentials/1/withdraw"`) {
+		t.Error("the member's page does not show their tag waiting, with a way to take it back")
+	}
+	creds, _ := w.jkl.Q.CredentialsOfMember(ctx, 1)
+	if len(creds) != 1 || creds[0].Active != 0 || creds[0].Pending != 1 {
+		t.Fatalf("a member's own credential should wait for the board: %+v", creds)
+	}
+	if r := check(); r != "unknown_token" {
+		t.Errorf("a tag waiting for approval at the door: %s", r)
+	}
+
+	// Sending it again, or someone else's, is refused and the form says why.
+	if _, page := post("/members/1/credentials", url.Values{"kind": {"nfc"}, "value": {"04-MINE"}}); !strings.Contains(page, "already has that credential") {
+		t.Error("sending in the same tag twice is not explained")
+	}
+	for _, path := range []string{"/members/1/credentials/1/approve", "/members/1/credentials/1/deactivate", "/members/2/credentials", "/members/1/capabilities"} {
+		if res, _ := post(path, url.Values{"kind": {"nfc"}, "value": {"04-THEIRS"}, "capability": {"workshop.laser"}, "on": {"2026-11-01"}}); res.StatusCode != http.StatusNotFound {
+			t.Errorf("a member posted to %s: %d", path, res.StatusCode)
+		}
+	}
+	if creds, _ := w.jkl.Q.CredentialsOfMember(ctx, 1); len(creds) != 1 || creds[0].Pending != 1 {
+		t.Errorf("a member approved their own tag: %+v", creds)
+	}
+	if creds, _ := w.jkl.Q.CredentialsOfMember(ctx, 2); len(creds) != 0 {
+		t.Errorf("a member gave someone else a tag: %+v", creds)
+	}
+
+	// The member takes it back, and sends it in again.
+	if res, _ := post("/members/1/credentials/1/withdraw", nil); res.StatusCode != 200 {
+		t.Fatalf("withdrawing: %d", res.StatusCode)
+	}
+	if creds, _ := w.jkl.Q.CredentialsOfMember(ctx, 1); len(creds) != 0 {
+		t.Errorf("a withdrawn tag is kept: %+v", creds)
+	}
+	post("/members/1/credentials", url.Values{"kind": {"nfc"}, "value": {"04-MINE"}})
+	creds, _ = w.jkl.Q.CredentialsOfMember(ctx, 1)
+	if len(creds) != 1 || creds[0].Pending != 1 {
+		t.Fatalf("sent in again: %+v", creds)
+	}
+
+	// The board approves it, and the door opens.
+	if code, body := call(board, "POST", "/api/members/1/credentials/"+itoa(creds[0].ID)+"/approve", ""); code != 200 || !strings.Contains(body, `"active":true`) {
+		t.Fatalf("approving: %d %s", code, body)
+	}
+	if r := check(); r != "ok" {
+		t.Errorf("an approved tag at the door: %s", r)
+	}
+	// Once active, only the board takes it away.
+	if res, _ := post("/members/1/credentials/"+itoa(creds[0].ID)+"/withdraw", nil); res.StatusCode != 200 || check() != "ok" {
+		t.Errorf("a member withdrew an approved tag: %d %s", res.StatusCode, check())
+	}
+
+	// Through the API too: a member's own credential waits, and a clash does
+	// not say whose it is.
+	member := w.idp.AccessToken(w.idp.Subject, "kilta-cli", nil)
+	if code, body := call(member, "POST", "/api/members/1/credentials", `{"kind":"phone","value":"+358401234567"}`); code != 200 ||
+		!strings.Contains(body, `"pending":true`) {
+		t.Errorf("a member sending in a phone number through the API: %d %s", code, body)
+	}
+	call(board, "POST", "/api/members/2/credentials", `{"kind":"nfc","value":"04-THEIRS"}`)
+	if code, body := call(member, "POST", "/api/members/1/credentials", `{"kind":"nfc","value":"04-THEIRS"}`); code != 409 || strings.Contains(body, "member 2") {
+		t.Errorf("a member sending in someone else's tag: %d %s", code, body)
+	}
+	if code, _ := call(member, "POST", "/api/members/1/credentials/"+itoa(creds[0].ID)+"/approve", ""); code != 403 {
+		t.Errorf("a member approving through the API: %d", code)
+	}
+	if code, _ := call(member, "DELETE", "/api/members/1/credentials/"+itoa(creds[0].ID), ""); code != 404 || check() != "ok" {
+		t.Errorf("a member deactivating an approved tag through the API: %d", code)
+	}
+}
+
+func TestTheBoardSeesCredentialsWaiting(t *testing.T) {
+	ctx := context.Background()
+	h, labs := setupLabs(t, true)
+	l, err := labs.BySlug(ctx, "jyvaskyla")
 	if err != nil {
 		t.Fatal(err)
 	}
-	res.Body.Close()
-	if res.StatusCode != http.StatusNotFound {
-		t.Errorf("a member adding their own credential: %d", res.StatusCode)
+	ch := labdb.Change{Actor: "member"}
+	for _, v := range []string{"04-ONE", "04-TWO"} {
+		if err := labdb.RequestCredential(ctx, l.DB, 1, labdb.NewCredential{Kind: "nfc", Value: v, Taken: access.Kinds}, ch); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if creds, _ := w.jkl.Q.CredentialsOfMember(context.Background(), 1); len(creds) != 0 {
-		t.Errorf("credentials = %+v", creds)
+	if page := get(h, jkl, "/").Body.String(); !strings.Contains(page, "Hyväksyntää odottavat tunnisteet") || !strings.Contains(page, `href="/members/1#door-access"`) {
+		t.Error("the member list does not say credentials are waiting")
+	}
+	page := get(h, jkl, "/members/1").Body.String()
+	for _, want := range []string{"Odottaa hyväksyntää", `formaction="/members/1/credentials/1/approve"`, `formaction="/members/1/credentials/1/withdraw"`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the board's member page lacks %q", want)
+		}
+	}
+	if rec := postForm(h, jkl, "/members/1/credentials/1/approve", nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("approving: %d", rec.Code)
+	}
+	if rec := postForm(h, jkl, "/members/1/credentials/2/withdraw", nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("rejecting: %d", rec.Code)
+	}
+	creds, _ := l.Q.CredentialsOfMember(ctx, 1)
+	if len(creds) != 1 || creds[0].Value != "04-ONE" || creds[0].Active != 1 || creds[0].Pending != 0 {
+		t.Errorf("after approving one and rejecting the other: %+v", creds)
+	}
+	if page := get(h, jkl, "/").Body.String(); strings.Contains(page, "Hyväksyntää odottavat") {
+		t.Error("the member list still says credentials are waiting")
+	}
+	history := get(h, jkl, "/members/1/history").Body.String()
+	for _, want := range []string{"Tunniste lähetetty hyväksyttäväksi", "Tunniste hyväksytty", "Tunnistepyyntö poistettu"} {
+		if !strings.Contains(history, want) {
+			t.Errorf("the history lacks %q", want)
+		}
 	}
 }

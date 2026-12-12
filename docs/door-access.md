@@ -8,7 +8,9 @@ generated from the code and served at `/api/docs` on each lab's address.
 ## What decides it
 
 A member opens the door with a **credential**: an SSH public key, an NFC tag,
-a phone number or a Matrix ID. The door asks whether that credential may use a
+a phone number or a Matrix ID, whichever of these the lab takes. The board
+picks those on the Settings page; nobody can add a kind the lab does not
+take, and credentials of a kind it stops taking are kept. The door asks whether that credential may use a
 **capability**, `door.unlock`, today. The answer is yes when:
 
 - the credential is **active**, and
@@ -86,9 +88,9 @@ the lab's realm, for example `jkl-door`:
   flow off. It gets tokens with the client credentials grant.
 - On its **Service account roles** tab, the realm role `door`, or another of
   the lab's door roles.
-- Add the client to the lab's API clients, next to the CLI's:
-  `kilta lab signin -api-clients "kilta-cli jkl-door" …`, or
-  `KILTA_OIDC_API_CLIENTS` when deployed.
+- Add the client to the lab's API clients, next to the CLI's, on the
+  Settings page (an account administrator), or with
+  `kilta lab signin -api-clients "kilta-cli jkl-door" …`.
 
 The lab's **door roles** (`door` unless set otherwise) may call
 `POST /api/access/check` and nothing else: a door token reads no member's
@@ -99,8 +101,7 @@ kilta lab door-roles jyvaskyla "door"        # a client role is written client:r
 kilta lab door-roles jyvaskyla ""            # only the board may ask
 ```
 
-When deployed, set `KILTA_DOOR_ROLES` and `deploy/start.sh`
-applies it at boot. Left unset, the lab keeps what it has.
+An account administrator can also change them on the Settings page.
 
 ## The check
 

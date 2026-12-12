@@ -27,6 +27,7 @@ type realm struct {
 	kc    *keycloaktest.Fake
 	kilta *httptest.Server
 	jkl   *lab.Lab
+	labs  *lab.Registry
 	url   string
 }
 
@@ -87,6 +88,7 @@ func newRealm(t *testing.T, configured bool) *realm {
 		}
 	}
 	w.jkl, _ = labs.BySlug(ctx, "jyvaskyla")
+	w.labs = labs
 
 	a := &auth.Auth{Secret: []byte("0123456789abcdef0123456789abcdef"), Providers: auth.NewProviders(nil)}
 	w.kilta = httptest.NewServer(server.New(labs, server.Options{Auth: a}))

@@ -12,8 +12,8 @@ import (
 
 // setDoorRoles sets which roles at the provider may ask whether a credential
 // opens the door, and nothing else: the role a door controller's own client
-// carries. The roles are one space-separated argument, as KILTA_DOOR_ROLES
-// gives them; an empty one leaves only the board.
+// carries. The roles are one space-separated argument; an empty one leaves
+// only the board.
 func setDoorRoles(ctx context.Context, labs *lab.Registry, args []string) error {
 	if len(args) != 2 {
 		return errors.New(`usage: kilta lab door-roles SLUG "ROLE ..."`)

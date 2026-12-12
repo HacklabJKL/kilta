@@ -19,6 +19,7 @@ type AccessToken struct {
 	Value    string
 	Label    sql.NullString
 	Active   int64
+	Pending  int64
 }
 
 type Account struct {

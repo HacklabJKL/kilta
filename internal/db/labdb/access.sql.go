@@ -13,7 +13,7 @@ import (
 )
 
 const addCredential = `-- name: AddCredential :one
-INSERT INTO access_token (member_id, kind, value, label) VALUES (?, ?, ?, ?) RETURNING id
+INSERT INTO access_token (member_id, kind, value, label, active, pending) VALUES (?, ?, ?, ?, ?, ?) RETURNING id
 `
 
 type AddCredentialParams struct {
@@ -21,6 +21,8 @@ type AddCredentialParams struct {
 	Kind     string
 	Value    string
 	Label    sql.NullString
+	Active   int64
+	Pending  int64
 }
 
 func (q *Queries) AddCredential(ctx context.Context, arg AddCredentialParams) (int64, error) {
@@ -29,6 +31,8 @@ func (q *Queries) AddCredential(ctx context.Context, arg AddCredentialParams) (i
 		arg.Kind,
 		arg.Value,
 		arg.Label,
+		arg.Active,
+		arg.Pending,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -80,7 +84,7 @@ func (q *Queries) CapabilitiesOfMember(ctx context.Context, memberID int64) ([]M
 }
 
 const credentialByValue = `-- name: CredentialByValue :one
-SELECT id, member_id, kind, value, label, active FROM access_token WHERE kind = ? AND value = ?
+SELECT id, member_id, kind, value, label, active, pending FROM access_token WHERE kind = ? AND value = ?
 `
 
 type CredentialByValueParams struct {
@@ -99,12 +103,13 @@ func (q *Queries) CredentialByValue(ctx context.Context, arg CredentialByValuePa
 		&i.Value,
 		&i.Label,
 		&i.Active,
+		&i.Pending,
 	)
 	return i, err
 }
 
 const credentialsOfMember = `-- name: CredentialsOfMember :many
-SELECT id, member_id, kind, value, label, active FROM access_token WHERE member_id = ? ORDER BY id
+SELECT id, member_id, kind, value, label, active, pending FROM access_token WHERE member_id = ? ORDER BY id
 `
 
 func (q *Queries) CredentialsOfMember(ctx context.Context, memberID int64) ([]AccessToken, error) {
@@ -123,6 +128,7 @@ func (q *Queries) CredentialsOfMember(ctx context.Context, memberID int64) ([]Ac
 			&i.Value,
 			&i.Label,
 			&i.Active,
+			&i.Pending,
 		); err != nil {
 			return nil, err
 		}
@@ -135,6 +141,15 @@ func (q *Queries) CredentialsOfMember(ctx context.Context, memberID int64) ([]Ac
 		return nil, err
 	}
 	return items, nil
+}
+
+const deletePendingCredential = `-- name: DeletePendingCredential :exec
+DELETE FROM access_token WHERE id = ? AND pending = 1
+`
+
+func (q *Queries) DeletePendingCredential(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, deletePendingCredential, id)
+	return err
 }
 
 const grantCapability = `-- name: GrantCapability :one
@@ -163,6 +178,50 @@ func (q *Queries) MemberVersion(ctx context.Context, id int64) (int64, error) {
 	var version int64
 	err := row.Scan(&version)
 	return version, err
+}
+
+const pendingCredentials = `-- name: PendingCredentials :many
+SELECT access_token.member_id, member.first_names, member.last_name, COUNT(*) AS count
+FROM access_token JOIN member ON member.id = access_token.member_id
+WHERE access_token.pending = 1
+GROUP BY access_token.member_id
+ORDER BY MIN(access_token.id)
+`
+
+type PendingCredentialsRow struct {
+	MemberID   int64
+	FirstNames sql.NullString
+	LastName   sql.NullString
+	Count      int64
+}
+
+// Credentials members sent in that wait for the board, oldest first.
+func (q *Queries) PendingCredentials(ctx context.Context) ([]PendingCredentialsRow, error) {
+	rows, err := q.db.QueryContext(ctx, pendingCredentials)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PendingCredentialsRow
+	for rows.Next() {
+		var i PendingCredentialsRow
+		if err := rows.Scan(
+			&i.MemberID,
+			&i.FirstNames,
+			&i.LastName,
+			&i.Count,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const recordMemberChange = `-- name: RecordMemberChange :exec
@@ -200,17 +259,23 @@ func (q *Queries) RevokeCapability(ctx context.Context, arg RevokeCapabilityPara
 	return err
 }
 
-const setCredentialActive = `-- name: SetCredentialActive :exec
-UPDATE access_token SET active = ?1, label = ?2 WHERE id = ?3
+const setCredentialState = `-- name: SetCredentialState :exec
+UPDATE access_token SET active = ?1, pending = ?2, label = ?3 WHERE id = ?4
 `
 
-type SetCredentialActiveParams struct {
-	Active int64
-	Label  sql.NullString
-	ID     int64
+type SetCredentialStateParams struct {
+	Active  int64
+	Pending int64
+	Label   sql.NullString
+	ID      int64
 }
 
-func (q *Queries) SetCredentialActive(ctx context.Context, arg SetCredentialActiveParams) error {
-	_, err := q.db.ExecContext(ctx, setCredentialActive, arg.Active, arg.Label, arg.ID)
+func (q *Queries) SetCredentialState(ctx context.Context, arg SetCredentialStateParams) error {
+	_, err := q.db.ExecContext(ctx, setCredentialState,
+		arg.Active,
+		arg.Pending,
+		arg.Label,
+		arg.ID,
+	)
 	return err
 }

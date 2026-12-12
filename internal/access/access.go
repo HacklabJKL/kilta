@@ -33,6 +33,19 @@ var Kinds = []string{"ssh", "nfc", "phone", "mxid"}
 // ErrInvalid means a credential or capability was not acceptable as given.
 var ErrInvalid = errors.New("invalid")
 
+// ErrKindNotTaken means the lab's door does not take that kind of
+// credential. It is also an ErrInvalid.
+var ErrKindNotTaken = errors.New("kind not taken")
+
+// Taken checks that kind is one of the kinds a lab takes, as its settings
+// list them. Each lab picks its own from Kinds.
+func Taken(kind string, taken []string) error {
+	if !slices.Contains(taken, kind) {
+		return fmt.Errorf("%w: %w: this lab does not take %s credentials", ErrInvalid, ErrKindNotTaken, kind)
+	}
+	return nil
+}
+
 // Credential reads a credential as someone gave it. An SSH key is stored as
 // "<type> <base64>", so the same key compares equal however it was pasted;
 // its comment (usually user@host) is returned so it can serve as a label.

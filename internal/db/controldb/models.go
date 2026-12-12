@@ -30,9 +30,20 @@ type Lab struct {
 	DirectoryBoardGroups   string
 	DirectoryAdminRoles    string
 	DirectoryInviteSeconds int64
+	CredentialKinds        string
 }
 
 type LabHost struct {
 	Host  string
 	LabID int64
+}
+
+type LabSettingChange struct {
+	ID       int64
+	LabID    int64
+	At       timestamp.Time
+	Actor    string
+	Setting  string
+	OldValue string
+	NewValue string
 }

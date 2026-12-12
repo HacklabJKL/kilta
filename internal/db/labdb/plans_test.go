@@ -175,7 +175,7 @@ func TestAPlanOpensTheDoorWhileItRuns(t *testing.T) {
 		FirstNames: "Ovi", JoinedOn: day("2026-01-15"),
 		Subscriptions: []labdb.NewSubscription{{PlanID: door, StartsOn: "2026-02-01", EndsOn: ref(date.Date("2026-06-30"))}},
 	})
-	if err := labdb.AddCredential(ctx, conn, id, labdb.NewCredential{Kind: "ssh", Value: sshKey}, labdb.Change{Actor: "test"}); err != nil {
+	if err := labdb.AddCredential(ctx, conn, id, labdb.NewCredential{Kind: "ssh", Value: sshKey, Taken: access.Kinds}, labdb.Change{Actor: "test"}); err != nil {
 		t.Fatal(err)
 	}
 	value, _, _ := access.Credential("ssh", sshKey)

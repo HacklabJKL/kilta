@@ -33,6 +33,15 @@ type MemberSummary struct {
 	OweMoney  int         // members who owe anything
 	Owed      money.Cents // what they owe in all
 	PaidAhead money.Cents // credit members have for coming fees
+	// Members who sent in credentials that wait for the board's approval.
+	Waiting []WaitingCredentials
+}
+
+// WaitingCredentials is a member with credentials waiting for approval.
+type WaitingCredentials struct {
+	MemberID int64
+	Name     string
+	Count    int
 }
 
 templ MembersPage(rows []MemberRow, sum MemberSummary) {
@@ -45,6 +54,31 @@ templ MembersPage(rows []MemberRow, sum MemberSummary) {
 			Stat{Label: i18n.T(ctx).OwedToLab, Value: i18n.Money(ctx, sum.Owed), Class: SignClass(-sum.Owed)},
 			Stat{Label: i18n.T(ctx).PaidAheadTotal, Value: i18n.Money(ctx, sum.PaidAhead), Class: SignClass(sum.PaidAhead)},
 		)
+		if len(sum.Waiting) > 0 {
+			<section class="waiting" aria-labelledby="waiting">
+				<style>
+					@scope (.waiting) {
+						:scope {
+							padding: 0.6rem 0.9rem; margin: 1rem 0; border: 1px solid var(--rule);
+							border-left: 4px solid var(--accent); border-radius: 5px; background: var(--card);
+						}
+						h2 { font-size: 1rem; margin: 0 0 0.3rem; }
+						ul { margin: 0; padding-left: 1.2rem; }
+					}
+				</style>
+				<h2 id="waiting">{ i18n.T(ctx).CredentialsWaiting }</h2>
+				<ul>
+					for _, w := range sum.Waiting {
+						<li>
+							<a href={ templ.URL("/members/" + strconv.FormatInt(w.MemberID, 10) + "#door-access") }>{ w.Name }</a>
+							if w.Count > 1 {
+								<span class="muted">· { strconv.Itoa(w.Count) }</span>
+							}
+						</li>
+					}
+				</ul>
+			</section>
+		}
 		if len(rows) == 0 {
 			<div class="empty">{ i18n.T(ctx).NoMembers }</div>
 		} else {

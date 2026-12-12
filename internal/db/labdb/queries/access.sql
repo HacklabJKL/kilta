@@ -6,10 +6,21 @@ SELECT * FROM access_token WHERE member_id = ? ORDER BY id;
 SELECT * FROM access_token WHERE kind = ? AND value = ?;
 
 -- name: AddCredential :one
-INSERT INTO access_token (member_id, kind, value, label) VALUES (?, ?, ?, ?) RETURNING id;
+INSERT INTO access_token (member_id, kind, value, label, active, pending) VALUES (?, ?, ?, ?, ?, ?) RETURNING id;
 
--- name: SetCredentialActive :exec
-UPDATE access_token SET active = @active, label = @label WHERE id = @id;
+-- name: SetCredentialState :exec
+UPDATE access_token SET active = @active, pending = @pending, label = @label WHERE id = @id;
+
+-- name: DeletePendingCredential :exec
+DELETE FROM access_token WHERE id = ? AND pending = 1;
+
+-- name: PendingCredentials :many
+-- Credentials members sent in that wait for the board, oldest first.
+SELECT access_token.member_id, member.first_names, member.last_name, COUNT(*) AS count
+FROM access_token JOIN member ON member.id = access_token.member_id
+WHERE access_token.pending = 1
+GROUP BY access_token.member_id
+ORDER BY MIN(access_token.id);
 
 -- name: CapabilitiesOfMember :many
 SELECT * FROM member_capability WHERE member_id = ? ORDER BY granted_on, id;

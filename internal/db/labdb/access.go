@@ -84,83 +84,182 @@ type NewCredential struct {
 	Value string
 	// Empty for none; for an SSH key, the key's comment then serves.
 	Label string
+	// The kinds the lab takes (lab.Lab.CredentialKinds); any other is refused.
+	Taken []string
 }
 
-// AddCredential gives a member a credential. An SSH key is stored without
-// its comment. A credential another member holds is refused, active or not;
-// one the member had before and lost is made active again.
+// AddCredential gives a member a credential, as the board. Only a kind the
+// lab takes is accepted (c.Taken). An SSH key is stored without its comment. A credential another member holds is refused,
+// active or not; one the member had before and lost, or sent in and is
+// waiting for approval, is made active.
 //
 // A credential grants nothing by itself. door.unlock comes with a plan that
 // includes it, or is granted by hand (GrantCapability), so a member with a
 // key but neither cannot get in.
 func AddCredential(ctx context.Context, db *sql.DB, memberID int64, c NewCredential, ch Change) error {
+	return addOrRequestCredential(ctx, db, memberID, c, ch, false)
+}
+
+// RequestCredential is a member sending in a credential of their own. It
+// waits for the board (ApproveCredential) and opens nothing until then. The
+// same rules as AddCredential hold, except that one the member already has
+// active or waiting is refused, and one they lost waits for approval again.
+func RequestCredential(ctx context.Context, db *sql.DB, memberID int64, c NewCredential, ch Change) error {
+	return addOrRequestCredential(ctx, db, memberID, c, ch, true)
+}
+
+func addOrRequestCredential(ctx context.Context, db *sql.DB, memberID int64, c NewCredential, ch Change, request bool) error {
 	value, comment, err := access.Credential(c.Kind, c.Value)
 	if err != nil {
+		return err
+	}
+	if err := access.Taken(c.Kind, c.Taken); err != nil {
 		return err
 	}
 	label := c.Label
 	if label == "" {
 		label = comment
 	}
-	return memberWrite(ctx, db, memberID, ch, "add_credential", func(q *Queries) (any, bool, error) {
+	active, pending, action := int64(1), int64(0), "add_credential"
+	if request {
+		active, pending, action = 0, 1, "request_credential"
+	}
+	return memberWrite(ctx, db, memberID, ch, action, func(q *Queries) (any, bool, error) {
 		detail := map[string]any{"kind": c.Kind, "value": value, "label": optional(label)}
 		held, err := q.CredentialByValue(ctx, CredentialByValueParams{Kind: c.Kind, Value: value})
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			if _, err := q.AddCredential(ctx, AddCredentialParams{
-				MemberID: memberID, Kind: c.Kind, Value: value, Label: optional(label),
+				MemberID: memberID, Kind: c.Kind, Value: value, Label: optional(label), Active: active, Pending: pending,
 			}); err != nil {
 				return nil, false, err
 			}
 		case err != nil:
 			return nil, false, err
 		case held.MemberID != memberID:
-			state := ""
-			if held.Active == 0 {
-				state = ", deactivated"
-			}
-			return nil, false, fmt.Errorf("%w: this credential belongs to member %d%s", ErrConflict, held.MemberID, state)
+			return nil, false, &HeldError{MemberID: held.MemberID, Active: held.Active == 1}
 		case held.Active == 1:
 			return nil, false, fmt.Errorf("%w: the member already has this credential", ErrConflict)
+		case held.Pending == 1 && request:
+			return nil, false, fmt.Errorf("%w: this credential is already waiting for approval", ErrConflict)
 		default:
 			if label == "" {
 				label = held.Label.String
 			}
-			if err := q.SetCredentialActive(ctx, SetCredentialActiveParams{
-				Active: 1, Label: optional(label), ID: held.ID,
+			if err := q.SetCredentialState(ctx, SetCredentialStateParams{
+				Active: active, Pending: pending, Label: optional(label), ID: held.ID,
 			}); err != nil {
 				return nil, false, err
 			}
-			detail["reactivated"] = held.ID
+			if held.Pending == 1 {
+				detail["approved"] = held.ID
+			} else {
+				detail["reactivated"] = held.ID
+			}
 		}
 		return detail, true, nil
+	})
+}
+
+// HeldError means another member holds the credential. It is an ErrConflict;
+// its message names the member, so only the board should see it.
+type HeldError struct {
+	MemberID int64
+	Active   bool
+}
+
+func (e *HeldError) Error() string {
+	state := ""
+	if !e.Active {
+		state = ", not active"
+	}
+	return fmt.Sprintf("%v: this credential belongs to member %d%s", ErrConflict, e.MemberID, state)
+}
+
+func (e *HeldError) Is(target error) bool { return target == ErrConflict }
+
+// ApproveCredential makes a credential the member sent in active. One that
+// is already active is left as it is; one that was not sent in is not found.
+func ApproveCredential(ctx context.Context, db *sql.DB, memberID, credentialID int64, ch Change) error {
+	return memberWrite(ctx, db, memberID, ch, "approve_credential", func(q *Queries) (any, bool, error) {
+		c, err := credentialOf(ctx, q, memberID, credentialID)
+		if err != nil {
+			return nil, false, err
+		}
+		switch {
+		case c.Active == 1:
+			return nil, false, nil
+		case c.Pending == 0:
+			return nil, false, fmt.Errorf("%w: credential %d is not waiting for approval", ErrNotFound, credentialID)
+		}
+		if err := q.SetCredentialState(ctx, SetCredentialStateParams{Active: 1, Pending: 0, Label: c.Label, ID: c.ID}); err != nil {
+			return nil, false, err
+		}
+		return credentialDetail(c), true, nil
+	})
+}
+
+// WithdrawCredential removes a credential that is waiting for approval: the
+// member takes it back, or the board turns it down. It never opened
+// anything, so nothing is kept but the member's change log. One that is not
+// waiting is not found.
+func WithdrawCredential(ctx context.Context, db *sql.DB, memberID, credentialID int64, ch Change) error {
+	return memberWrite(ctx, db, memberID, ch, "withdraw_credential", func(q *Queries) (any, bool, error) {
+		c, err := credentialOf(ctx, q, memberID, credentialID)
+		if err != nil {
+			return nil, false, err
+		}
+		if c.Pending == 0 {
+			return nil, false, fmt.Errorf("%w: credential %d is not waiting for approval", ErrNotFound, credentialID)
+		}
+		if err := q.DeletePendingCredential(ctx, c.ID); err != nil {
+			return nil, false, err
+		}
+		return credentialDetail(c), true, nil
 	})
 }
 
 // DeactivateCredential stops a credential working. It is kept, so the member
 // change log can still name it and it can be made active again. Their
 // capabilities stay: a member with no active credential cannot open the door
-// anyway.
+// anyway. One waiting for approval is removed, as WithdrawCredential does.
 func DeactivateCredential(ctx context.Context, db *sql.DB, memberID, credentialID int64, ch Change) error {
 	return memberWrite(ctx, db, memberID, ch, "deactivate_credential", func(q *Queries) (any, bool, error) {
-		creds, err := q.CredentialsOfMember(ctx, memberID)
+		c, err := credentialOf(ctx, q, memberID, credentialID)
 		if err != nil {
 			return nil, false, err
 		}
-		for _, c := range creds {
-			if c.ID != credentialID {
-				continue
-			}
-			if c.Active == 0 {
-				return nil, false, nil
-			}
-			if err := q.SetCredentialActive(ctx, SetCredentialActiveParams{Active: 0, Label: c.Label, ID: c.ID}); err != nil {
-				return nil, false, err
-			}
-			return map[string]any{"id": c.ID, "kind": c.Kind, "value": c.Value, "label": c.Label.String}, true, nil
+		if c.Pending == 1 {
+			detail := credentialDetail(c)
+			detail["withdrawn"] = true
+			return detail, true, q.DeletePendingCredential(ctx, c.ID)
 		}
-		return nil, false, fmt.Errorf("%w: member %d has no credential %d", ErrNotFound, memberID, credentialID)
+		if c.Active == 0 {
+			return nil, false, nil
+		}
+		if err := q.SetCredentialState(ctx, SetCredentialStateParams{Active: 0, Pending: 0, Label: c.Label, ID: c.ID}); err != nil {
+			return nil, false, err
+		}
+		return credentialDetail(c), true, nil
 	})
+}
+
+// credentialOf is one of a member's credentials.
+func credentialOf(ctx context.Context, q *Queries, memberID, credentialID int64) (AccessToken, error) {
+	creds, err := q.CredentialsOfMember(ctx, memberID)
+	if err != nil {
+		return AccessToken{}, err
+	}
+	for _, c := range creds {
+		if c.ID == credentialID {
+			return c, nil
+		}
+	}
+	return AccessToken{}, fmt.Errorf("%w: member %d has no credential %d", ErrNotFound, memberID, credentialID)
+}
+
+func credentialDetail(c AccessToken) map[string]any {
+	return map[string]any{"id": c.ID, "kind": c.Kind, "value": c.Value, "label": c.Label.String}
 }
 
 // GrantCapability gives a member a capability from day on. A member who

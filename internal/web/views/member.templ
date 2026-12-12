@@ -266,7 +266,17 @@ templ memberSummary(m MemberView) {
 				<dd>{ m.Phone }</dd>
 			}
 			<dt>{ i18n.T(ctx).DoorAccess }</dt>
-			<dd>{ i18n.T(ctx).DoorSummary(m.Door.ActiveCredentials(), m.Door.Opens) }</dd>
+			if m.Door.Edit {
+				<dd>
+					{ i18n.T(ctx).DoorSummary(m.Door.ActiveCredentials(), m.Door.Opens) }
+					if m.Door.Waiting > 0 {
+						<br/>
+						<a href="#door-access">{ i18n.T(ctx).CredentialPending }</a> <span class="muted">· { strconv.Itoa(m.Door.Waiting) }</span>
+					}
+				</dd>
+			} else {
+				<dd>{ i18n.T(ctx).YourDoorAccess(m.Door.Opens) }</dd>
+			}
 		</dl>
 	</section>
 }

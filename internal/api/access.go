@@ -22,11 +22,12 @@ import (
 
 // Credential is something a member opens the door with.
 type Credential struct {
-	ID     int64  `json:"id"`
-	Kind   string `json:"kind" enum:"ssh,nfc,phone,mxid"`
-	Value  string `json:"value" doc:"An SSH key is \"<type> <base64>\", without its comment." example:"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA…"`
-	Label  string `json:"label,omitempty" example:"laptop"`
-	Active bool   `json:"active" doc:"A deactivated credential is kept, but opens nothing."`
+	ID      int64  `json:"id"`
+	Kind    string `json:"kind" enum:"ssh,nfc,phone,mxid"`
+	Value   string `json:"value" doc:"An SSH key is \"<type> <base64>\", without its comment." example:"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA…"`
+	Label   string `json:"label,omitempty" example:"laptop"`
+	Active  bool   `json:"active" doc:"A deactivated credential is kept, but opens nothing."`
+	Pending bool   `json:"pending" doc:"Sent in by the member and waiting for the board's approval (approve-credential). Opens nothing until then; never also active."`
 }
 
 // CapabilityGrant is a grant of a capability to a member.
@@ -44,11 +45,14 @@ func registerAccess(api huma.API) {
 		Method:      http.MethodPost,
 		Path:        "/api/members/{id}/credentials",
 		Summary:     "Give a member a credential",
-		Description: "An SSH public key, an NFC tag, a phone number or a Matrix ID. An SSH key is stored without its " +
+		Description: "An SSH public key, an NFC tag, a phone number or a Matrix ID: one of the kinds the lab takes, as its " +
+			"settings say, or 400. An SSH key is stored without its " +
 			"comment, and the comment becomes the label unless one is given. A credential grants nothing by itself: " +
 			"door.unlock comes with a plan that includes it, or by hand (grant-capability), and without it the member cannot get in. " +
-			"A credential another member holds, active or not, is 409; one the member " +
-			"had and was deactivated is made active again. Answers with the member. Board only.",
+			"A credential another member holds, active or not, is 409. " +
+			"The board's credential is active at once; one the member had and was deactivated, or sent in and is " +
+			"waiting, is made active. A member may send in their own: it is pending, and opens nothing until the " +
+			"board approves it (approve-credential). Answers with the member.",
 		Tags: []string{"Door access"},
 	}, addCredential)
 
@@ -56,12 +60,24 @@ func registerAccess(api huma.API) {
 		OperationID: "deactivate-credential",
 		Method:      http.MethodDelete,
 		Path:        "/api/members/{id}/credentials/{credentialId}",
-		Summary:     "Deactivate a credential",
+		Summary:     "Deactivate a credential, or withdraw a pending one",
 		Description: "The credential stops opening anything. It is kept, so the member's history can still name it, " +
 			"and adding it again makes it active. Capabilities stay: a member with no active credential cannot open " +
-			"the door anyway. Answers with the member. Board only.",
+			"the door anyway. A pending credential is removed instead, since it never opened anything: the board " +
+			"rejects it, or the member takes back their own. A member may remove only their own pending ones. " +
+			"Answers with the member.",
 		Tags: []string{"Door access"},
 	}, deactivateCredential)
+
+	huma.Register(api, huma.Operation{
+		OperationID: "approve-credential",
+		Method:      http.MethodPost,
+		Path:        "/api/members/{id}/credentials/{credentialId}/approve",
+		Summary:     "Approve a credential a member sent in",
+		Description: "A pending credential becomes active. It still opens the door only with door.unlock. One that " +
+			"is already active is left as it is; one that is neither is 404. Answers with the member. Board only.",
+		Tags: []string{"Door access"},
+	}, approveCredential)
 
 	huma.Register(api, huma.Operation{
 		OperationID: "grant-capability",
@@ -110,7 +126,7 @@ func memberAccess(ctx context.Context, q *labdb.Queries, memberID int64) ([]Cred
 	}
 	outCreds := make([]Credential, len(creds))
 	for i, c := range creds {
-		outCreds[i] = Credential{ID: c.ID, Kind: c.Kind, Value: c.Value, Label: c.Label.String, Active: c.Active == 1}
+		outCreds[i] = Credential{ID: c.ID, Kind: c.Kind, Value: c.Value, Label: c.Label.String, Active: c.Active == 1, Pending: c.Pending == 1}
 	}
 	outGrants := make([]CapabilityGrant, len(grants))
 	for i, g := range grants {
@@ -125,6 +141,8 @@ func memberAccess(ctx context.Context, q *labdb.Queries, memberID int64) ([]Cred
 type accessWriteInput struct {
 	ID      int64
 	IfMatch string
+	// The member may make this change to themselves, not only the board.
+	Self bool
 }
 
 type addCredentialInput struct {
@@ -138,10 +156,14 @@ type addCredentialInput struct {
 }
 
 func addCredential(ctx context.Context, in *addCredentialInput) (*getMemberOutput, error) {
-	return accessWrite(ctx, accessWriteInput{ID: in.ID, IfMatch: in.IfMatch}, func(l *lab.Lab, ch labdb.Change) error {
-		return labdb.AddCredential(ctx, l.DB, in.ID, labdb.NewCredential{
-			Kind: in.Body.Kind, Value: in.Body.Value, Label: strings.TrimSpace(in.Body.Label),
-		}, ch)
+	return accessWrite(ctx, accessWriteInput{ID: in.ID, IfMatch: in.IfMatch, Self: true}, func(l *lab.Lab, ch labdb.Change) error {
+		c := labdb.NewCredential{
+			Kind: in.Body.Kind, Value: in.Body.Value, Label: strings.TrimSpace(in.Body.Label), Taken: l.CredentialKinds(),
+		}
+		if auth.FromContext(ctx).Board {
+			return labdb.AddCredential(ctx, l.DB, in.ID, c, ch)
+		}
+		return labdb.RequestCredential(ctx, l.DB, in.ID, c, ch)
 	})
 }
 
@@ -152,8 +174,23 @@ type deactivateCredentialInput struct {
 }
 
 func deactivateCredential(ctx context.Context, in *deactivateCredentialInput) (*getMemberOutput, error) {
+	return accessWrite(ctx, accessWriteInput{ID: in.ID, IfMatch: in.IfMatch, Self: true}, func(l *lab.Lab, ch labdb.Change) error {
+		if auth.FromContext(ctx).Board {
+			return labdb.DeactivateCredential(ctx, l.DB, in.ID, in.CredentialID, ch)
+		}
+		return labdb.WithdrawCredential(ctx, l.DB, in.ID, in.CredentialID, ch)
+	})
+}
+
+type approveCredentialInput struct {
+	ID           int64  `path:"id" minimum:"1"`
+	IfMatch      string `header:"If-Match" doc:"The member's version as read, quoted: \"4\". If the member has changed since, nothing is changed and the answer is 412."`
+	CredentialID int64  `path:"credentialId" minimum:"1"`
+}
+
+func approveCredential(ctx context.Context, in *approveCredentialInput) (*getMemberOutput, error) {
 	return accessWrite(ctx, accessWriteInput{ID: in.ID, IfMatch: in.IfMatch}, func(l *lab.Lab, ch labdb.Change) error {
-		return labdb.DeactivateCredential(ctx, l.DB, in.ID, in.CredentialID, ch)
+		return labdb.ApproveCredential(ctx, l.DB, in.ID, in.CredentialID, ch)
 	})
 }
 
@@ -198,13 +235,15 @@ func revokeCapability(ctx context.Context, in *revokeCapabilityInput) (*getMembe
 	})
 }
 
-// accessWrite makes one change to a member as the board, and answers with
-// the member as it is afterwards, as GET /api/members/{id} does.
+// accessWrite makes one change to a member, as the board or, where in.Self
+// allows, as the member themselves. It answers with the member as it is
+// afterwards, as GET /api/members/{id} does.
 func accessWrite(ctx context.Context, in accessWriteInput, change func(*lab.Lab, labdb.Change) error) (*getMemberOutput, error) {
-	if err := requireBoard(ctx); err != nil {
-		return nil, err
+	v := auth.FromContext(ctx)
+	if v == nil || !(v.Board || in.Self && v.Linked() && v.MemberID == in.ID) {
+		return nil, denied(v)
 	}
-	ch := labdb.Change{Actor: auth.FromContext(ctx).Actor()}
+	ch := labdb.Change{Actor: v.Actor()}
 	if in.IfMatch != "" {
 		v, err := strconv.ParseInt(strings.Trim(strings.TrimPrefix(strings.TrimSpace(in.IfMatch), "W/"), `"`), 10, 64)
 		if err != nil || v < 1 {
@@ -213,6 +252,11 @@ func accessWrite(ctx context.Context, in accessWriteInput, change func(*lab.Lab,
 		ch.IfVersion = v
 	}
 	if err := change(lab.FromContext(ctx), ch); err != nil {
+		// Only the board learns which member holds a credential.
+		var held *labdb.HeldError
+		if !v.Board && errors.As(err, &held) {
+			return nil, huma.Error409Conflict("someone already has this credential")
+		}
 		return nil, accessWriteError(err)
 	}
 	return getMember(ctx, &getMemberInput{ID: in.ID})
