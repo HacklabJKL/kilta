@@ -106,17 +106,11 @@ type Messages struct {
 	Notes              string
 	JoinedOn           string
 	StatusLabel        string
-	MonthlyFee         string
-	FeeStartsOn        string
 	Save               string
 	EditDetails        string
 	ChangeStatus       string
 	StatusHelp         string
-	ChangeFee          string
-	FeeHelp            string
-	FeeAmount          string
 	EffectiveFrom      string
-	WhichCharge        string
 	Note               string
 	RecordPayment      string
 	PaymentPlaceholder string

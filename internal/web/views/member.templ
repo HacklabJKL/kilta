@@ -24,7 +24,8 @@ const (
 	DoMatch      = "match"
 	DoOther      = "other" // the treasurer's own entry, with the account picker
 	DoStatus     = "status"
-	DoFee        = "fee"
+	DoSubscribe  = "subscribe"
+	DoReduced    = "reduced"
 	DoDetails    = "details"
 	DoCredential = "credential"
 	DoCapability = "capability"
@@ -38,12 +39,18 @@ const (
 	// On an invoice, picked with ?invoice=.
 	DoCancelInvoice   = "cancelinvoice"
 	DoWriteOffInvoice = "writeoffinvoice"
+	// On a subscription, picked with ?subscription=, or a reduced rate,
+	// picked with ?rate=.
+	DoSwitch     = "switch"
+	DoEndPlan    = "endplan"
+	DoEndReduced = "endreduced"
 )
 
 // Doable is every ?do= the page has a form for.
 var Doable = []string{
-	DoPayment, DoCharge, DoMatch, DoOther, DoStatus, DoFee, DoDetails, DoCredential, DoCapability,
+	DoPayment, DoCharge, DoMatch, DoOther, DoStatus, DoSubscribe, DoReduced, DoDetails, DoCredential, DoCapability,
 	DoCancel, DoWriteOff, DoDiscount, DoRefund, DoUndo, DoMove, DoCancelInvoice, DoWriteOffInvoice,
+	DoSwitch, DoEndPlan, DoEndReduced,
 }
 
 // MemberView is everything on a member's page.
@@ -57,7 +64,7 @@ type MemberView struct {
 	OldReferences []string
 	Status        membership.Status
 	JoinedOn      *date.Date  // nil for an applicant
-	Fee           money.Cents // a month's recurring charges today
+	Fee           money.Cents // what their plans come to a month today
 	Email, Phone  string      // for the board; empty for anyone else
 	Charged       money.Cents
 	Paid          money.Cents
@@ -66,11 +73,38 @@ type MemberView struct {
 	// The member's account, newest first, each line with the balance after it.
 	Ledger   []LedgerLine
 	Invoices []InvoiceLine
+	// Their plans, oldest first, and when they pay reduced prices.
+	Subscriptions []SubscriptionLine
+	ReducedRates  []ReducedRateLine
 	// The board's forms; nil for anyone else.
 	Board *BoardView
 	// The single sign-on section, for the board; nil for anyone else.
 	SSO  templ.Component
 	Door DoorAccessView
+}
+
+// SubscriptionLine is one of the member's plans.
+type SubscriptionLine struct {
+	ID          int64
+	PlanID      int64
+	Plan        string
+	Group       string // the plan's exclusive group, if any
+	Amount      money.Cents // a period's price today, or when it starts
+	Reduced     bool        // Amount is the reduced price
+	EveryMonths int64
+	StartsOn    date.Date
+	EndsOn      *date.Date
+	Note        string
+	Over        bool // ended before today
+}
+
+// ReducedRateLine is a span on a reduced rate.
+type ReducedRateLine struct {
+	ID        int64
+	StartedOn date.Date
+	EndedOn   *date.Date
+	Reason    string
+	Over      bool
 }
 
 // InvoiceLine is one of the member's invoices.
@@ -260,7 +294,8 @@ templ memberNav(m MemberView) {
 			<h3>{ i18n.T(ctx).MembershipGroup }</h3>
 			<ul>
 				@doLink(m, DoStatus, i18n.T(ctx).ChangeStatus)
-				@doLink(m, DoFee, i18n.T(ctx).ChangeFee)
+				@doLink(m, DoSubscribe, i18n.P(ctx).AddPlan)
+				@doLink(m, DoReduced, i18n.P(ctx).ReducedRate)
 				@doLink(m, DoDetails, i18n.T(ctx).EditDetails)
 				<li>
 					<a href={ templ.SafeURL(m.path("/history")) } { currentIf(m.Page == PageHistory)... }>
@@ -310,6 +345,7 @@ templ memberOverview(m MemberView) {
 			<p class="more"><a href={ templ.SafeURL(m.path("/ledger")) }>{ i18n.T(ctx).AllEntries(len(m.Ledger)) } →</a></p>
 		}
 	</section>
+	@subscriptions(m)
 	@DoorAccess(m.Door)
 	if m.SSO != nil {
 		@m.SSO
@@ -340,8 +376,16 @@ templ boardTask(m MemberView) {
 				@invoiceForm(m, *m.Board)
 			case m.Do == DoStatus:
 				@statusForm(*m.Board)
-			case m.Do == DoFee:
-				@feeForm(*m.Board)
+			case m.Do == DoSubscribe:
+				@subscribeForm(*m.Board)
+			case m.Do == DoSwitch:
+				@switchForm(*m.Board)
+			case m.Do == DoEndPlan:
+				@endPlanForm(*m.Board)
+			case m.Do == DoReduced:
+				@reducedForm(*m.Board)
+			case m.Do == DoEndReduced:
+				@endReducedForm(*m.Board)
 			case m.Do == DoDetails:
 				@detailsForm(*m.Board)
 			case m.Do == DoCredential:

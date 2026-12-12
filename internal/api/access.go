@@ -31,10 +31,11 @@ type Credential struct {
 
 // CapabilityGrant is a grant of a capability to a member.
 type CapabilityGrant struct {
-	ID         int64      `json:"id"`
+	ID         int64      `json:"id,omitempty" doc:"A grant by hand's id; absent for one that comes with a plan."`
 	Capability string     `json:"capability" example:"door.unlock"`
 	GrantedOn  date.Date  `json:"grantedOn" format:"date" doc:"In force from this day."`
 	RevokedOn  *date.Date `json:"revokedOn,omitempty" format:"date" doc:"No longer in force from this day."`
+	Plan       string     `json:"plan,omitempty" doc:"The plan it comes with, while the subscription runs. Revoke it by ending the subscription."`
 }
 
 func registerAccess(api huma.API) {
@@ -45,7 +46,7 @@ func registerAccess(api huma.API) {
 		Summary:     "Give a member a credential",
 		Description: "An SSH public key, an NFC tag, a phone number or a Matrix ID. An SSH key is stored without its " +
 			"comment, and the comment becomes the label unless one is given. A credential grants nothing by itself: " +
-			"door.unlock is granted separately (grant-capability), and without it the member cannot get in. " +
+			"door.unlock comes with a plan that includes it, or by hand (grant-capability), and without it the member cannot get in. " +
 			"A credential another member holds, active or not, is 409; one the member " +
 			"had and was deactivated is made active again. Answers with the member. Board only.",
 		Tags: []string{"Door access"},
@@ -68,7 +69,7 @@ func registerAccess(api huma.API) {
 		Path:        "/api/members/{id}/capabilities",
 		Summary:     "Grant a capability",
 		Description: "Grants a capability, such as door.unlock, from grantedOn (default today, in the lab's time zone). " +
-			"door.unlock is a privilege granted to members one by one; neither a credential nor a fee grants it. " +
+			"For access that is not paid for (keyholders, the board, a trained laser user); paid access comes with a plan. " +
 			"A member who already holds it is 409. Answers with the member. Board only.",
 		Tags: []string{"Door access"},
 	}, grantCapability)
@@ -103,7 +104,7 @@ func memberAccess(ctx context.Context, q *labdb.Queries, memberID int64) ([]Cred
 	if err != nil {
 		return nil, nil, err
 	}
-	grants, err := q.CapabilitiesOfMember(ctx, memberID)
+	grants, err := labdb.MemberGrants(ctx, q, memberID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -113,7 +114,7 @@ func memberAccess(ctx context.Context, q *labdb.Queries, memberID int64) ([]Cred
 	}
 	outGrants := make([]CapabilityGrant, len(grants))
 	for i, g := range grants {
-		outGrants[i] = CapabilityGrant{ID: g.ID, Capability: g.Capability, GrantedOn: g.GrantedOn, RevokedOn: g.RevokedOn}
+		outGrants[i] = CapabilityGrant{ID: g.ID, Capability: g.Capability, GrantedOn: g.GrantedOn, RevokedOn: g.RevokedOn, Plan: g.Plan}
 	}
 	return outCreds, outGrants, nil
 }

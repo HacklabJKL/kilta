@@ -20,7 +20,9 @@ type BoardView struct {
 	Problem  string
 	Today    date.Date
 	Details  DetailsForm
-	Charges  []Option // recurring charges still running
+	Plans    []Option // plans taking subscribers, to subscribe or switch to
+	// Each plan's exclusive group: a plan in one is switched within it.
+	PlanGroups map[int64]string
 	Accounts []Option // the other side of the treasurer's own entry
 	Invoices []Option // open invoices, for a payment
 	History  []HistoryLine
@@ -28,6 +30,13 @@ type BoardView struct {
 	// the invoice, picked with ?invoice=.
 	Picked        []LedgerLine
 	PickedInvoice *InvoiceLine
+	// The subscription a task acts on, picked with ?subscription=, the day
+	// ending it would end it on by default, or the reduced rate, with ?rate=.
+	PickedSubscription *SubscriptionLine
+	EndDefault         date.Date
+	PickedRate         *ReducedRateLine
+	// Where a new subscription starts unless told otherwise.
+	StartDefault date.Date
 	Members       []Option // whom a payment can be moved to
 	// Payments waiting in suspense for someone to say whose they are.
 	Unmatched []UnmatchedLine
@@ -41,7 +50,8 @@ type DetailsForm struct {
 // NewMemberForm is the new member form, filled in again after a problem.
 type NewMemberForm struct {
 	FirstNames, LastName, Nick, Email, Phone, Language, Municipality, BirthYear, Notes string
-	Status, JoinedOn, Fee, FeeStartsOn                                               string
+	Status, JoinedOn, Plan, PlanStartsOn                                             string
+	Plans                                                                            []Option
 }
 
 // Option is one choice in a select.
@@ -196,25 +206,6 @@ templ paymentForm(b BoardView) {
 	</form>
 }
 
-templ feeForm(b BoardView) {
-	<form method="post" action={ templ.SafeURL(memberPath(b.ID, "fee")) }>
-		@version(b.Version)
-		<p class="help">{ i18n.T(ctx).FeeHelp }</p>
-		if len(b.Charges) > 1 {
-			<label class="wide">
-				{ i18n.T(ctx).WhichCharge }
-				<select name="charge" required>
-					@optionList(b.Charges)
-				</select>
-			</label>
-		}
-		<label>{ i18n.T(ctx).FeeAmount }@moneyInput("amount", true)</label>
-		<label>{ i18n.T(ctx).EffectiveFrom }@dateInput("from", string(b.Today))</label>
-		<label>{ i18n.T(ctx).Note }<input name="note"/></label>
-		@formActions(i18n.T(ctx).ChangeFee, MemberPath(b.ID))
-	</form>
-}
-
 templ statusForm(b BoardView) {
 	<form method="post" action={ templ.SafeURL(memberPath(b.ID, "status")) }>
 		@version(b.Version)
@@ -294,8 +285,14 @@ templ NewMemberPage(f NewMemberForm, msg string) {
 					</select>
 				</label>
 				<label>{ i18n.T(ctx).JoinedOn }@dateInput("joinedOn", f.JoinedOn)</label>
-				<label>{ i18n.T(ctx).MonthlyFee }<input type="text" name="fee" value={ f.Fee } inputmode="decimal" autocomplete="off" placeholder="0,00"/></label>
-				<label>{ i18n.T(ctx).FeeStartsOn }@dateInput("feeStartsOn", f.FeeStartsOn)</label>
+				<label>
+					{ i18n.P(ctx).Plan }
+					<select name="plan">
+						<option value="">{ i18n.P(ctx).NoPlan }</option>
+						@optionList(f.Plans)
+					</select>
+				</label>
+				<label>{ i18n.P(ctx).StartsOn }@dateInput("planStartsOn", f.PlanStartsOn)</label>
 				<p class="help">{ i18n.T(ctx).NewMemberHelp }</p>
 				<div class="actions"><button type="submit">{ i18n.T(ctx).AddMember }</button></div>
 			</form>

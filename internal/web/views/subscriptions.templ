@@ -1,0 +1,185 @@
+package views
+
+import (
+	"context"
+	"strconv"
+
+	"github.com/HacklabJKL/kilta/internal/date"
+	"github.com/HacklabJKL/kilta/internal/i18n"
+)
+
+// A member's plans on their page, and the board's forms for them.
+
+// subscriptions lists the member's plans and reduced rates. The member sees
+// them too: they are what they pay for.
+templ subscriptions(m MemberView) {
+	<section id="plans">
+		<h2>{ i18n.P(ctx).Plans }</h2>
+		if len(m.Subscriptions) == 0 {
+			<div class="empty">{ i18n.P(ctx).NoSubscriptions }</div>
+		} else {
+			<div class="scroll">
+				<table>
+					<thead>
+						<tr>
+							<th>{ i18n.P(ctx).Plan }</th>
+							<th>{ i18n.P(ctx).Price }</th>
+							<th>{ i18n.P(ctx).StartsOn }</th>
+							<th>{ i18n.P(ctx).Until }</th>
+							if m.Board != nil {
+								<th><span class="sr">{ i18n.T(ctx).Actions }</span></th>
+							}
+						</tr>
+					</thead>
+					<tbody>
+						for _, s := range m.Subscriptions {
+							<tr class={ templ.KV("muted", s.Over) }>
+								<td>
+									{ s.Plan }
+									if s.Note != "" {
+										<span class="muted">· { s.Note }</span>
+									}
+								</td>
+								<td>
+									{ i18n.Money(ctx, s.Amount) }
+									<span class="muted">
+										{ i18n.T(ctx).Every(s.EveryMonths) }
+										if s.Reduced {
+											· { i18n.P(ctx).ReducedMark }
+										}
+									</span>
+								</td>
+								<td>{ i18n.Date(ctx, s.StartsOn) }</td>
+								<td>
+									if s.EndsOn != nil {
+										{ i18n.Date(ctx, *s.EndsOn) }
+									}
+								</td>
+								if m.Board != nil {
+									<td class="acts">
+										if !s.Over {
+											<a href={ templ.SafeURL(m.doURL(DoSwitch) + "&subscription=" + strconv.FormatInt(s.ID, 10)) }>{ i18n.P(ctx).Switch }</a>
+											<a href={ templ.SafeURL(m.doURL(DoEndPlan) + "&subscription=" + strconv.FormatInt(s.ID, 10)) }>{ i18n.P(ctx).End }</a>
+										}
+									</td>
+								}
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+		for _, r := range m.ReducedRates {
+			<p class={ "more", templ.KV("muted", r.Over) }>
+				{ i18n.P(ctx).OnReducedRate(r.Reason, span(ctx, r.StartedOn, r.EndedOn)) }
+				if m.Board != nil && !r.Over {
+					· <a href={ templ.SafeURL(m.doURL(DoEndReduced) + "&rate=" + strconv.FormatInt(r.ID, 10)) }>{ i18n.P(ctx).End }</a>
+				}
+			</p>
+		}
+	</section>
+}
+
+// span is a stretch of days, "1.1.2026 – 30.6.2027", or "1.1.2026 alkaen".
+func span(ctx context.Context, from date.Date, until *date.Date) string {
+	if until == nil {
+		return i18n.P(ctx).Since(i18n.Date(ctx, from))
+	}
+	return i18n.Date(ctx, from) + " – " + i18n.Date(ctx, *until)
+}
+
+templ subscribeForm(b BoardView) {
+	if len(b.Plans) == 0 {
+		<p class="help">{ i18n.P(ctx).NoPlansToPick } <a href="/plans">{ i18n.P(ctx).Plans } →</a></p>
+	} else {
+		<form method="post" action={ templ.SafeURL(memberPath(b.ID, "subscribe")) }>
+			@version(b.Version)
+			<label>
+				{ i18n.P(ctx).Plan }
+				<select name="plan" required>
+					@optionList(b.Plans)
+				</select>
+			</label>
+			<label>{ i18n.P(ctx).StartsOn }@dateInput("startsOn", string(b.StartDefault))</label>
+			<label>{ i18n.T(ctx).Note }<input name="note" autocomplete="off"/></label>
+			<p class="help">{ i18n.P(ctx).SubscribeHelp }</p>
+			@formActions(i18n.P(ctx).AddPlan, MemberPath(b.ID))
+		</form>
+	}
+}
+
+// pickedPlan is the subscription a form acts on, shown above it.
+templ pickedPlan(s SubscriptionLine) {
+	<p>
+		<strong>{ s.Plan }</strong>
+		<span class="muted">
+			· { i18n.Money(ctx, s.Amount) } { i18n.T(ctx).Every(s.EveryMonths) }
+			· { span(ctx, s.StartsOn, s.EndsOn) }
+		</span>
+	</p>
+}
+
+templ switchForm(b BoardView) {
+	if s := b.PickedSubscription; s == nil {
+		<p class="help">{ i18n.P(ctx).NothingPicked }</p>
+	} else {
+		@pickedPlan(*s)
+		<form method="post" action={ templ.SafeURL(memberPath(b.ID, "switch")) }>
+			@version(b.Version)
+			<input type="hidden" name="subscription" value={ strconv.FormatInt(s.ID, 10) }/>
+			<label>
+				{ i18n.P(ctx).ToPlan }
+				<select name="plan" required>
+					for _, o := range b.Plans {
+						if o.Value != s.PlanID && (s.Group == "" || b.PlanGroups[o.Value] == s.Group) {
+							<option value={ strconv.FormatInt(o.Value, 10) }>{ o.Label }</option>
+						}
+					}
+				</select>
+			</label>
+			<label>{ i18n.T(ctx).EffectiveFrom }@dateInput("from", string(b.Today))</label>
+			<p class="help">{ i18n.P(ctx).SwitchHelp }</p>
+			@formActions(i18n.P(ctx).SwitchPlan, MemberPath(b.ID))
+		</form>
+	}
+}
+
+templ endPlanForm(b BoardView) {
+	if s := b.PickedSubscription; s == nil {
+		<p class="help">{ i18n.P(ctx).NothingPicked }</p>
+	} else {
+		@pickedPlan(*s)
+		<form method="post" action={ templ.SafeURL(memberPath(b.ID, "endplan")) }>
+			@version(b.Version)
+			<input type="hidden" name="subscription" value={ strconv.FormatInt(s.ID, 10) }/>
+			<label>{ i18n.P(ctx).LastDay }@dateInput("on", string(b.EndDefault))</label>
+			<p class="help">{ i18n.P(ctx).EndHelp }</p>
+			@formActions(i18n.P(ctx).EndPlan, MemberPath(b.ID))
+		</form>
+	}
+}
+
+templ reducedForm(b BoardView) {
+	<form method="post" action={ templ.SafeURL(memberPath(b.ID, "reduced")) }>
+		@version(b.Version)
+		<label>{ i18n.P(ctx).StartsOn }@dateInput("from", string(b.Today))</label>
+		<label>{ i18n.P(ctx).LastDay }@dateInput("until", "")</label>
+		<label>{ i18n.P(ctx).Reason }<input name="reason" placeholder={ i18n.P(ctx).ReasonExample } autocomplete="off"/></label>
+		<p class="help">{ i18n.P(ctx).ReducedRateHelp }</p>
+		@formActions(i18n.P(ctx).ReducedRate, MemberPath(b.ID))
+	</form>
+}
+
+templ endReducedForm(b BoardView) {
+	if r := b.PickedRate; r == nil {
+		<p class="help">{ i18n.P(ctx).NothingPicked }</p>
+	} else {
+		<p>{ i18n.P(ctx).OnReducedRate(r.Reason, span(ctx, r.StartedOn, r.EndedOn)) }</p>
+		<form method="post" action={ templ.SafeURL(memberPath(b.ID, "endreduced")) }>
+			@version(b.Version)
+			<input type="hidden" name="rate" value={ strconv.FormatInt(r.ID, 10) }/>
+			<label>{ i18n.P(ctx).LastDay }@dateInput("on", string(b.Today))</label>
+			@formActions(i18n.P(ctx).EndReducedRate, MemberPath(b.ID))
+		</form>
+	}
+}

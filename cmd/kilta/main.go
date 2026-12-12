@@ -9,7 +9,7 @@
 //	kilta link SLUG MEMBER SUBJECT      link a sign-in to a member
 //	kilta grant SLUG MEMBER ROLE        give a member a role here
 //	kilta seed SLUG                     fill a lab with obviously fake demo members
-//	kilta accrue [-dry] SLUG            post missing recurring charges
+//	kilta accrue [-dry] SLUG            post missing subscription charges
 //
 // Every command reads and writes the databases in the directory given by
 // KILTA_DATA (default ./data). The server signs session cookies with
@@ -108,7 +108,7 @@ func serve(ctx context.Context, labs *lab.Registry, args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	addr := fs.String("addr", ":8080", "address to listen on")
 	devOpen := fs.Bool("dev-open", false, "treat every request as the board (local development only)")
-	accrueDaily := fs.Bool("accrue", false, "post missing recurring charges at start and then daily, for every lab")
+	accrueDaily := fs.Bool("accrue", false, "post missing subscription charges at start and then daily, for every lab")
 	fs.Parse(args)
 
 	secret, err := sessionSecret(*devOpen)
@@ -214,40 +214,66 @@ func seed(ctx context.Context, labs *lab.Registry, slug string) error {
 
 	today := l.Today()
 	thisMonth := date.PeriodOf(today)
-	// A monthly fee from the 1st after joining, as Hacklab Jyväskylä charges.
-	monthly := func(euros int64, joined date.Date) []labdb.NewRecurringCharge {
-		return []labdb.NewRecurringCharge{{Name: "Jäsenmaksu", Amount: money.Euros(euros), StartsOn: date.NextPeriod(joined)}}
+	since := date.MonthsAfter(thisMonth, -24)
+	half := money.Euros(10)
+	// Hacklab Jyväskylä's way: a monthly membership from the 1st after
+	// joining, at a reduced price for students; and another lab's: a yearly
+	// association fee with monthly access. Plus lockers.
+	plans := map[string]int64{}
+	for _, p := range []labdb.NewPlan{
+		{Name: "Jäsenmaksu", Price: money.Euros(20), ReducedPrice: &half, ExclusiveGroup: "Jäsenyys", Capabilities: []string{"door.unlock"}},
+		{Name: "Kannatusjäsenyys", Price: money.Euros(40), ExclusiveGroup: "Jäsenyys", Capabilities: []string{"door.unlock"}},
+		{Name: "Yhdistyksen jäsenmaksu", Price: money.Euros(20), EveryMonths: 12},
+		{Name: "Kulkuoikeus", Price: money.Euros(25), Capabilities: []string{"door.unlock"}},
+		// Billed on invoices of its own, each with its own reference.
+		{Name: "Kaappi", Price: money.Euros(15), EveryMonths: 3, Invoiced: true},
+	} {
+		p.PriceFrom = since
+		id, err := labdb.CreatePlan(ctx, l.DB, p, "seed")
+		if err != nil {
+			return err
+		}
+		plans[p.Name] = id
+	}
+	monthly := func(plan string) func(date.Date) []labdb.NewSubscription {
+		return func(j date.Date) []labdb.NewSubscription {
+			return []labdb.NewSubscription{{PlanID: plans[plan], StartsOn: date.NextPeriod(j)}}
+		}
 	}
 	people := []struct {
 		first, last, nick string
 		monthsAgo         int // joined this many months ago; -1 for an applicant
-		charges           func(joined date.Date) []labdb.NewRecurringCharge
+		plans             func(joined date.Date) []labdb.NewSubscription
+		reduced           bool  // a student, on the reduced rate
 		paid              int64 // euros paid in total
 	}{
-		{"Testi", "Testaaja", "testi", 14, func(j date.Date) []labdb.NewRecurringCharge { return monthly(20, j) }, 280},
-		{"Maija", "Mallikas", "", 9, func(j date.Date) []labdb.NewRecurringCharge { return monthly(20, j) }, 120},
-		{"Erkki", "Esimerkki", "erkki", 7, func(j date.Date) []labdb.NewRecurringCharge { return monthly(10, j) }, 70},
-		// Another lab's way: a yearly fee plus monthly access, and a locker.
-		{"Liisa", "Lorem", "", 5, func(j date.Date) []labdb.NewRecurringCharge {
-			return []labdb.NewRecurringCharge{
-				{Name: "Yhdistyksen jäsenmaksu", Amount: money.Euros(20), EveryMonths: 12, StartsOn: j},
-				{Name: "Kulkuoikeus", Amount: money.Euros(25), StartsOn: date.NextPeriod(j)},
-				// Billed on invoices of its own, each with its own reference.
-				{Name: "Kaappi 12", Amount: money.Euros(15), EveryMonths: 3, StartsOn: date.NextPeriod(j), Invoiced: true},
+		{"Testi", "Testaaja", "testi", 14, monthly("Jäsenmaksu"), false, 280},
+		{"Maija", "Mallikas", "", 9, monthly("Kannatusjäsenyys"), false, 240},
+		{"Erkki", "Esimerkki", "erkki", 7, monthly("Jäsenmaksu"), true, 70},
+		{"Liisa", "Lorem", "", 5, func(j date.Date) []labdb.NewSubscription {
+			return []labdb.NewSubscription{
+				{PlanID: plans["Yhdistyksen jäsenmaksu"], StartsOn: j},
+				{PlanID: plans["Kulkuoikeus"], StartsOn: date.NextPeriod(j)},
+				{PlanID: plans["Kaappi"], StartsOn: date.NextPeriod(j), Note: "kaappi 12"},
 			}
-		}, 100},
-		{"", "Ipsum", "", -1, nil, 0},
+		}, false, 100},
+		{"", "Ipsum", "", -1, nil, false, 0},
 	}
 	for i, p := range people {
 		m := labdb.NewMember{FirstNames: p.first, LastName: p.last, Nick: p.nick}
 		if p.monthsAgo >= 0 {
 			joined := date.MonthsAfter(today, -p.monthsAgo)
 			m.JoinedOn = &joined
-			m.Charges = p.charges(joined)
+			m.Subscriptions = p.plans(joined)
 		}
 		id, err := labdb.AddMember(ctx, l.DB, m)
 		if err != nil {
 			return err
+		}
+		if p.reduced {
+			if _, err := labdb.SetReducedRate(ctx, labdb.New(l.DB), id, *m.JoinedOn, nil, "opiskelija"); err != nil {
+				return err
+			}
 		}
 		if _, err := labdb.Accrue(ctx, l.DB, id, today, "seed"); err != nil {
 			return err

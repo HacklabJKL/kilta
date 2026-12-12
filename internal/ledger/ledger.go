@@ -59,9 +59,9 @@ type Entry struct {
 	Description string
 	Lines       []Line
 
-	// For one period of a recurring charge.
-	RecurringChargeID int64
-	Period            *date.Date
+	// For one period of a subscription.
+	SubscriptionID int64
+	Period         *date.Date
 	// For an imported transaction: where from, and its id there.
 	Source, SourceID string
 	// What the bank said about a payment.
@@ -111,8 +111,8 @@ func (e Entry) Validate() error {
 	if len(e.Lines) < 2 {
 		return errors.New("a journal entry needs at least two lines")
 	}
-	if (e.RecurringChargeID == 0) != (e.Period == nil) {
-		return errors.New("a recurring charge's entry needs both its id and its period")
+	if (e.SubscriptionID == 0) != (e.Period == nil) {
+		return errors.New("a subscription's charge needs both its id and its period")
 	}
 	var debits, credits money.Cents
 	for i, l := range e.Lines {

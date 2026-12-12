@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -39,18 +40,19 @@ func setupLabs(t *testing.T, devOpen bool) (http.Handler, *lab.Registry) {
 	}
 	t.Cleanup(func() { labs.Close() })
 
-	for _, l := range []struct{ slug, name, lang, host, member string }{
-		{"jyvaskyla", "Hacklab Jyväskylä", "fi", jkl, "Jyväskyläläinen"},
-		{"helsinki", "Helsinki Hacklab", "en", hki, "Helsinkiläinen"},
+	for _, l := range []struct{ slug, name, lang, host, member, plan string }{
+		{"jyvaskyla", "Hacklab Jyväskylä", "fi", jkl, "Jyväskyläläinen", "Jäsenmaksu"},
+		{"helsinki", "Helsinki Hacklab", "en", hki, "Helsinkiläinen", "Membership"},
 	} {
 		created, err := labs.Create(ctx, lab.New{Slug: l.slug, Name: l.name, Language: l.lang, Hosts: []string{l.host}})
 		if err != nil {
 			t.Fatal(err)
 		}
+		plan := setupPlans(t, created.DB, l.plan)
 		joined := date.Must("2026-01-15")
 		id, err := labdb.AddMember(ctx, created.DB, labdb.NewMember{
 			FirstNames: "Testi", LastName: l.member, JoinedOn: &joined,
-			Charges: []labdb.NewRecurringCharge{{Name: "Membership", Amount: money.Euros(20), StartsOn: "2026-02-01"}},
+			Subscriptions: []labdb.NewSubscription{{PlanID: plan, StartsOn: "2026-02-01"}},
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -61,6 +63,27 @@ func setupLabs(t *testing.T, devOpen bool) (http.Handler, *lab.Registry) {
 	}
 	a := &auth.Auth{Secret: []byte("0123456789abcdef0123456789abcdef"), Providers: auth.NewProviders(nil)}
 	return server.New(labs, server.Options{Auth: a, DevOpen: devOpen}), labs
+}
+
+// setupPlans gives a lab its plans: 1 is the membership, 20 a month (10 on a
+// reduced rate), and 2 the supporter membership in the same group, 30. Their
+// prices have applied since 2025. It returns the membership's id.
+func setupPlans(t *testing.T, conn *sql.DB, name string) int64 {
+	t.Helper()
+	ctx := context.Background()
+	half := money.Euros(10)
+	id, err := labdb.CreatePlan(ctx, conn, labdb.NewPlan{
+		Name: name, Price: money.Euros(20), ReducedPrice: &half, PriceFrom: "2025-01-01", ExclusiveGroup: "Jäsenyys",
+	}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := labdb.CreatePlan(ctx, conn, labdb.NewPlan{
+		Name: "Kannatusjäsenyys", Price: money.Euros(30), PriceFrom: "2025-01-01", ExclusiveGroup: "Jäsenyys",
+	}, "test"); err != nil {
+		t.Fatal(err)
+	}
+	return id
 }
 
 func get(h http.Handler, host, path string, headers ...string) *httptest.ResponseRecorder {

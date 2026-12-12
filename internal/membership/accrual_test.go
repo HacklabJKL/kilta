@@ -15,7 +15,7 @@ func ended(d date.Date) *date.Date { return &d }
 // monthly is a monthly charge from a day; Jyväskylä's membership is ten euros
 // from the 1st of the month after joining.
 func monthly(id int64, euros int64, from date.Date) Recurring {
-	return Recurring{ID: id, Amount: money.Euros(euros), EveryMonths: 1, StartsOn: from}
+	return Recurring{ID: id, Prices: Fixed(money.Euros(euros)), EveryMonths: 1, StartsOn: from}
 }
 
 func periods(charges []Charge) []date.Date {
@@ -69,16 +69,58 @@ func TestAccrualIsIdempotent(t *testing.T) {
 	}
 }
 
-func TestAPriceChangeIsANewChargeAndOnlyAppliesForward(t *testing.T) {
-	old := monthly(1, 10, "2026-01-01")
-	old.EndsOn = ended("2026-02-28")
-	got := PlanCharges(open("2025-12-10"), []Recurring{old, monthly(2, 20, "2026-03-01")}, "2026-04-01", nil)
+func TestAPriceChangeAppliesFromItsDay(t *testing.T) {
+	r := monthly(1, 10, "2026-01-01")
+	r.Prices = append(r.Prices, Price{From: "2026-03-01", Amount: money.Euros(20)})
+	got := PlanCharges(open("2025-12-10"), []Recurring{r}, "2026-04-01", nil)
 	want := []Charge{
 		{Key{1, "2026-01-01"}, -1000}, {Key{1, "2026-02-01"}, -1000},
-		{Key{2, "2026-03-01"}, -2000}, {Key{2, "2026-04-01"}, -2000},
+		{Key{1, "2026-03-01"}, -2000}, {Key{1, "2026-04-01"}, -2000},
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+// A period before a plan's first price costs that first price: the price a
+// plan was made with is what it has always cost, so a membership dated back
+// is still charged.
+func TestAPeriodBeforeTheFirstPriceCostsTheFirstPrice(t *testing.T) {
+	r := monthly(1, 0, "2025-06-01")
+	r.Prices = []Price{{From: "2026-01-01", Amount: money.Euros(10)}}
+	got := PlanCharges(open("2025-05-20"), []Recurring{r}, "2025-07-01", nil)
+	if len(got) != 2 || got[0].Amount != -1000 {
+		t.Errorf("got %v", got)
+	}
+}
+
+// A student pays the reduced price while their reduced rate lasts and the
+// full one after, without anyone changing their fee; a plan without a reduced
+// price charges them the full one.
+func TestAReducedRateChargesTheReducedPriceWhileItLasts(t *testing.T) {
+	five := money.Euros(5)
+	r := monthly(1, 10, "2026-01-01")
+	r.Prices[0].Reduced = &five
+	r.Reduced = []Interval{{StartedOn: "2026-02-01", EndedOn: ended("2026-03-31")}}
+	locker := monthly(2, 3, "2026-01-01")
+	locker.Reduced = r.Reduced
+	got := PlanCharges(open("2025-12-10"), []Recurring{r, locker}, "2026-04-01", nil)
+	var membership, lockers []money.Cents
+	for _, c := range got {
+		if c.RecurringID == 1 {
+			membership = append(membership, -c.Amount)
+		} else {
+			lockers = append(lockers, -c.Amount)
+		}
+	}
+	if want := []money.Cents{1000, 500, 500, 1000}; !slices.Equal(membership, want) {
+		t.Errorf("membership = %v, want %v", membership, want)
+	}
+	if want := []money.Cents{300, 300, 300, 300}; !slices.Equal(lockers, want) {
+		t.Errorf("locker = %v, want %v", lockers, want)
+	}
+	if got := MonthlyFee([]Recurring{r}, "2026-02-15"); got != five {
+		t.Errorf("monthly fee on a reduced rate = %d", got)
 	}
 }
 
@@ -96,7 +138,7 @@ func TestAPauseStopsChargesAndReturningRestartsThem(t *testing.T) {
 // Tampere-style: a yearly association fee and monthly access, both charged
 // in January. One charge per member per month would have refused this.
 func TestTwoChargesCanFallInTheSameMonth(t *testing.T) {
-	yearly := Recurring{ID: 1, Amount: money.Euros(20), EveryMonths: 12, StartsOn: "2026-01-01"}
+	yearly := Recurring{ID: 1, Prices: Fixed(money.Euros(20)), EveryMonths: 12, StartsOn: "2026-01-01"}
 	access := monthly(2, 30, "2026-01-01")
 	got := PlanCharges(open("2025-12-15"), []Recurring{yearly, access}, "2027-01-01", nil)
 	var yearlyCount, accessCount int
@@ -133,7 +175,7 @@ func TestApplicantsAreNotCharged(t *testing.T) {
 }
 
 func TestMonthlyFee(t *testing.T) {
-	yearly := Recurring{ID: 1, Amount: money.Euros(120), EveryMonths: 12, StartsOn: "2026-01-01"}
+	yearly := Recurring{ID: 1, Prices: Fixed(money.Euros(120)), EveryMonths: 12, StartsOn: "2026-01-01"}
 	access := monthly(2, 30, "2026-01-01")
 	if got := MonthlyFee([]Recurring{yearly, access}, "2026-05-10"); got != money.Euros(40) {
 		t.Errorf("yearly 120 + monthly 30 = %d a month, want 4000", got)

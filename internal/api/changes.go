@@ -2,8 +2,8 @@ package api
 
 // Changing members: everything here is for the board. It follows
 // membership's API (docs/api.md there), with Kilta's books where they differ:
-// a fee is a recurring charge, and a ledger entry is a balanced journal entry
-// that is reversed rather than edited.
+// a fee is a subscription to one of the lab's plans, and a ledger entry is a
+// balanced journal entry that is reversed rather than edited.
 //
 // Versions and conflicts. Every member has a version, in the body and as an
 // ETag. A write to the member's details, status or fees may send
@@ -130,16 +130,6 @@ func registerChanges(api huma.API) {
 			"date too if `on` is given. Nobody becomes an applicant again.",
 	}, setStatus)
 
-	huma.Register(api, huma.Operation{
-		OperationID: "set-member-fee", Method: http.MethodPost, Path: "/api/members/{id}/fees",
-		Summary: "Change a member's fee from a day on", Tags: []string{"Members"},
-		Description: "A fee is a recurring charge. Charges already posted keep their amount: the charge in force " +
-			"ends, and one with the new amount starts on the first day it would have fallen on that is on or after " +
-			"effectiveFrom and not charged yet. A charge that has not started is changed where it is. A member with " +
-			"no running charge gets a new one, from the first 1st of a month on or after effectiveFrom unless " +
-			"startsOn says otherwise. A member with several running charges must say which.",
-	}, setFee)
-
 	for _, op := range []struct{ id, path, summary, kind string }{
 		{"post-member-entry", "/api/members/{id}/entries", "Post a payment or an adjustment", ""},
 		{"post-member-payment", "/api/members/{id}/payments", "Record a payment", kindPayment},
@@ -170,7 +160,7 @@ func registerChanges(api huma.API) {
 		OperationID: "reverse-member-entry", Method: http.MethodPost, Path: "/api/members/{id}/entries/{entryId}/reverse",
 		Summary: "Reverse an entry", Tags: []string{"Ledger"}, DefaultStatus: http.StatusCreated,
 		Description: "Posts an entry that undoes one on the member's account, debits and credits swapped. " +
-			"The original stays. Reversing a recurring charge's period waives it: accrual will not charge it again.",
+			"The original stays. Reversing a subscription's period waives it: accrual will not charge it again.",
 	}, reverseEntry)
 
 	huma.Register(api, huma.Operation{
@@ -187,8 +177,8 @@ func registerChanges(api huma.API) {
 
 	huma.Register(api, huma.Operation{
 		OperationID: "accrue", Method: http.MethodPost, Path: "/api/accrue",
-		Summary: "Post missing recurring charges", Tags: []string{"Ledger"},
-		Description: "Posts every recurring charge that has fallen due by upTo (default today) and is not posted " +
+		Summary: "Post missing subscription charges", Tags: []string{"Ledger"},
+		Description: "Posts every subscription charge that has fallen due by upTo (default today) and is not posted " +
 			"yet, for every member. Safe to run any number of times. With dryRun, only says what it would post.",
 	}, accrue)
 }
@@ -253,30 +243,29 @@ func change(ctx context.Context, id int64, header, action string, detail any, fn
 
 // ------------------------------------------------------------------ create
 
-// NewFee is the fee a new member starts with.
-type NewFee struct {
-	AmountCents int64      `json:"amountCents" minimum:"0" doc:"Each time it falls due."`
-	EveryMonths int        `json:"everyMonths,omitempty" minimum:"1" maximum:"120" doc:"Default 1, monthly."`
-	Name        string     `json:"name,omitempty" doc:"Default the lab's word for the membership fee."`
-	StartsOn    *date.Date `json:"startsOn,omitempty" format:"date" doc:"The first day it falls on, at most the 28th of a month. Default the 1st of the month after joining (or after today, for an applicant)."`
+// NewSubscription is a plan a new member starts with.
+type NewSubscription struct {
+	PlanRef
+	StartsOn *date.Date `json:"startsOn,omitempty" format:"date" doc:"The first day it is charged on, at most the 28th of a month. Default the 1st of the month after joining (or after today, for an applicant)."`
+	Note     string     `json:"note,omitempty" example:"locker 12"`
 }
 
 type createMemberInput struct {
 	Body struct {
-		ID               int64      `json:"id,omitempty" minimum:"1" maximum:"99989999" doc:"Keep this id, for a member brought over from another register: their payment reference is made from it, so standing orders keep working. 409 if taken. Default the next free id."`
-		ReferenceAliases []string   `json:"referenceAliases,omitempty" maxItems:"10" doc:"Older references their payments may still carry (RF or Finnish domestic, check digits valid). 409 if another member has one."`
-		FirstNames       string     `json:"firstNames,omitempty" doc:"A member needs first names, a last name, or both."`
-		LastName         string     `json:"lastName,omitempty"`
-		Nick             string     `json:"nick,omitempty"`
-		Email            string     `json:"email,omitempty"`
-		Phone            string     `json:"phone,omitempty"`
-		Language         string     `json:"language,omitempty" enum:"fi,en" doc:"Default the lab's language."`
-		Municipality     string     `json:"municipality,omitempty"`
-		BirthYear        int64      `json:"birthYear,omitempty" minimum:"1900" maximum:"2100"`
-		Notes            string     `json:"notes,omitempty"`
-		Status           string     `json:"status,omitempty" enum:"active,applicant" default:"active"`
-		JoinedOn         *date.Date `json:"joinedOn,omitempty" format:"date" doc:"Default today. Not for an applicant."`
-		Fee              *NewFee    `json:"fee,omitempty" doc:"Without one, the member is not charged until a fee is set."`
+		ID               int64             `json:"id,omitempty" minimum:"1" maximum:"99989999" doc:"Keep this id, for a member brought over from another register: their payment reference is made from it, so standing orders keep working. 409 if taken. Default the next free id."`
+		ReferenceAliases []string          `json:"referenceAliases,omitempty" maxItems:"10" doc:"Older references their payments may still carry (RF or Finnish domestic, check digits valid). 409 if another member has one."`
+		FirstNames       string            `json:"firstNames,omitempty" doc:"A member needs first names, a last name, or both."`
+		LastName         string            `json:"lastName,omitempty"`
+		Nick             string            `json:"nick,omitempty"`
+		Email            string            `json:"email,omitempty"`
+		Phone            string            `json:"phone,omitempty"`
+		Language         string            `json:"language,omitempty" enum:"fi,en" doc:"Default the lab's language."`
+		Municipality     string            `json:"municipality,omitempty"`
+		BirthYear        int64             `json:"birthYear,omitempty" minimum:"1900" maximum:"2100"`
+		Notes            string            `json:"notes,omitempty"`
+		Status           string            `json:"status,omitempty" enum:"active,applicant" default:"active"`
+		JoinedOn         *date.Date        `json:"joinedOn,omitempty" format:"date" doc:"Default today. Not for an applicant."`
+		Subscriptions    []NewSubscription `json:"subscriptions,omitempty" maxItems:"10" doc:"Plans to subscribe them to. Without any, the member is not charged until they subscribe to one."`
 	}
 }
 
@@ -310,18 +299,16 @@ func createMember(ctx context.Context, in *createMemberInput) (*memberWritten, e
 		}
 		m.JoinedOn, feeFrom = &joined, joined
 	}
-	if f := b.Fee; f != nil {
-		c := labdb.NewRecurringCharge{
-			Name: strings.TrimSpace(f.Name), Amount: money.Cents(f.AmountCents), EveryMonths: f.EveryMonths,
-			StartsOn: date.NextPeriod(feeFrom),
+	for _, s := range b.Subscriptions {
+		planID, err := s.resolve(ctx, l)
+		if err != nil {
+			return nil, err
 		}
-		if c.Name == "" {
-			c.Name = FeeName(l)
+		sub := labdb.NewSubscription{PlanID: planID, StartsOn: date.NextPeriod(feeFrom), Note: strings.TrimSpace(s.Note)}
+		if s.StartsOn != nil {
+			sub.StartsOn = *s.StartsOn
 		}
-		if f.StartsOn != nil {
-			c.StartsOn = *f.StartsOn
-		}
-		m.Charges = []labdb.NewRecurringCharge{c}
+		m.Subscriptions = append(m.Subscriptions, sub)
 	}
 	id, err := labdb.CreateMember(ctx, l.DB, m, labdb.Change{
 		Actor: auth.FromContext(ctx).Actor(), Action: "create", Detail: b,
@@ -334,12 +321,6 @@ func createMember(ctx context.Context, in *createMemberInput) (*memberWritten, e
 		return nil, err
 	}
 	return &memberWritten{Status: http.StatusCreated, ETag: out.ETag, Body: out.Body}, nil
-}
-
-// FeeName is what a new membership fee is called, in the lab's language: its
-// members see it on their statement.
-func FeeName(l *lab.Lab) string {
-	return i18n.For(i18n.Lang(l.DefaultLanguage)).FeeName
 }
 
 // ------------------------------------------------------------------ update
@@ -439,49 +420,6 @@ func setStatus(ctx context.Context, in *setStatusInput) (*getMemberOutput, error
 	return change(ctx, in.ID, in.IfMatch, "status", in.Body, func(q *labdb.Queries) (bool, error) {
 		plan, err := labdb.SetStatus(ctx, q, in.ID, in.Body.Status, on, in.Body.On != nil)
 		return plan.Changed(), err
-	})
-}
-
-// --------------------------------------------------------------------- fees
-
-type setFeeInput struct {
-	ID      int64  `path:"id" minimum:"1"`
-	IfMatch string `header:"If-Match"`
-	Body    struct {
-		AmountCents       int64      `json:"amountCents" minimum:"0" doc:"Each time it falls due. Zero ends the charge."`
-		EffectiveFrom     *date.Date `json:"effectiveFrom,omitempty" format:"date" doc:"Default today."`
-		EveryMonths       int        `json:"everyMonths,omitempty" minimum:"1" maximum:"120" doc:"Default as before, or monthly for a new charge."`
-		RecurringChargeID int64      `json:"recurringChargeId,omitempty" doc:"Which charge, when the member has several."`
-		Name              string     `json:"name,omitempty" doc:"Picks the charge by name; names a new one (default the lab's word for the membership fee)."`
-		StartsOn          *date.Date `json:"startsOn,omitempty" format:"date" doc:"For a new charge: the first day it falls on, at most the 28th of a month."`
-		Note              string     `json:"note,omitempty" example:"student"`
-	}
-}
-
-func setFee(ctx context.Context, in *setFeeInput) (*getMemberOutput, error) {
-	l := lab.FromContext(ctx)
-	b := in.Body
-	f := labdb.FeeChange{
-		RecurringChargeID: b.RecurringChargeID, Name: strings.TrimSpace(b.Name), Amount: money.Cents(b.AmountCents),
-		EveryMonths: b.EveryMonths, From: l.Today(), Note: strings.TrimSpace(b.Note), DefaultName: FeeName(l),
-	}
-	if b.EffectiveFrom != nil {
-		f.From = *b.EffectiveFrom
-	}
-	if b.StartsOn != nil {
-		f.StartsOn = *b.StartsOn
-	}
-	detail := map[string]any{"amountCents": b.AmountCents, "effectiveFrom": f.From}
-	return change(ctx, in.ID, in.IfMatch, "fee", detail, func(q *labdb.Queries) (bool, error) {
-		res, err := labdb.SetFee(ctx, q, in.ID, f)
-		detail["recurringChargeId"], detail["startsOn"] = res.RecurringChargeID, res.StartsOn
-		if res.EndedID != 0 {
-			detail["ended"] = res.EndedID
-		}
-		if f.Note != "" {
-			detail["note"] = f.Note
-		}
-		return res.Changed, err
 	})
 }
 
@@ -750,7 +688,7 @@ func reverseEntry(ctx context.Context, in *reverseEntryInput) (*reverseEntryOutp
 type HistoryEntry struct {
 	At     string `json:"at" format:"date-time"`
 	Actor  string `json:"actor"`
-	Action string `json:"action" doc:"create, update, status, fee, entry or reverse."`
+	Action string `json:"action" doc:"create, update, status, subscribe, end_subscription, switch_plan, reduced_rate, end_reduced_rate, entry or reverse."`
 	Detail any    `json:"detail,omitempty" doc:"What was asked for, in the request's own terms."`
 }
 
@@ -834,12 +772,12 @@ type accrueInput struct {
 	}
 }
 
-// AccruedCharge is one period of one recurring charge.
+// AccruedCharge is one period of one subscription.
 type AccruedCharge struct {
-	RecurringChargeID int64     `json:"recurringChargeId"`
-	Name              string    `json:"name"`
-	Period            date.Date `json:"period" format:"date"`
-	AmountCents       int64     `json:"amountCents"`
+	SubscriptionID int64     `json:"subscriptionId"`
+	Name           string    `json:"name" doc:"The plan's name."`
+	Period         date.Date `json:"period" format:"date"`
+	AmountCents    int64     `json:"amountCents"`
 }
 
 // MemberAccrual is what one member was charged.
@@ -889,7 +827,7 @@ func AccrualMembers(res labdb.AccrualResult) []MemberAccrual {
 	for i, m := range res.Members {
 		out[i] = MemberAccrual{MemberID: m.MemberID, Name: m.Name, Charges: make([]AccruedCharge, len(m.Charges))}
 		for j, c := range m.Charges {
-			out[i].Charges[j] = AccruedCharge{RecurringChargeID: c.RecurringChargeID, Name: c.Name, Period: c.Period, AmountCents: int64(c.Amount)}
+			out[i].Charges[j] = AccruedCharge{SubscriptionID: c.SubscriptionID, Name: c.Name, Period: c.Period, AmountCents: int64(c.Amount)}
 		}
 	}
 	return out

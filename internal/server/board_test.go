@@ -34,7 +34,8 @@ func TestTheBoardManagesAMemberWithForms(t *testing.T) {
 	for do, want := range map[string]string{
 		"payment": `action="/members/1/payment"`, "charge": `action="/members/1/charge"`,
 		"other": `action="/members/1/adjustment"`, "status": `action="/members/1/status"`,
-		"fee": `action="/members/1/fee"`, "details": `action="/members/1/details"`,
+		"subscribe": `action="/members/1/subscribe"`, "reduced": `action="/members/1/reduced"`,
+		"switch&subscription=1": `action="/members/1/switch"`, "endplan&subscription=1": `action="/members/1/endplan"`, "details": `action="/members/1/details"`,
 		"cancel&entry=1": `action="/members/1/charges"`, "undo&entry=1": "",
 	} {
 		if want == "" {
@@ -55,11 +56,11 @@ func TestTheBoardManagesAMemberWithForms(t *testing.T) {
 		t.Errorf("new member page: %d", rec.Code)
 	}
 
-	rec := postForm(h, jkl, "/members", url.Values{"lastName": {"Lomake"}, "firstNames": {"Uusi"}, "joinedOn": {"2026-03-10"}, "fee": {"15,00"}})
+	rec := postForm(h, jkl, "/members", url.Values{"lastName": {"Lomake"}, "firstNames": {"Uusi"}, "joinedOn": {"2026-03-10"}, "plan": {"2"}})
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/members/2" {
 		t.Fatalf("create: %d %s", rec.Code, rec.Header().Get("Location"))
 	}
-	if m := decode[memberJSON](t, get(h, jkl, "/api/members/2")); m.RecurringCharges[0].AmountCents != 1500 || m.RecurringCharges[0].StartsOn != "2026-04-01" {
+	if m := decode[memberJSON](t, get(h, jkl, "/api/members/2")); m.Subscriptions[0].AmountCents != 3000 || m.Subscriptions[0].StartsOn != "2026-04-01" {
 		t.Errorf("created %+v", m)
 	}
 
@@ -81,7 +82,7 @@ func TestTheBoardManagesAMemberWithForms(t *testing.T) {
 	// lead to the member's page, not to where the form was posted.
 	rec = postForm(h, jkl, "/members/1/charge", url.Values{"amount": {"abc"}, "description": {"x"}})
 	if body := rec.Body.String(); rec.Code != http.StatusUnprocessableEntity || !strings.Contains(body, `role="alert"`) ||
-		!strings.Contains(body, `action="/members/1/charge"`) || !strings.Contains(body, `href="/members/1?do=fee"`) {
+		!strings.Contains(body, `action="/members/1/charge"`) || !strings.Contains(body, `href="/members/1?do=subscribe"`) {
 		t.Errorf("a bad amount: %d", rec.Code)
 	}
 
@@ -89,16 +90,16 @@ func TestTheBoardManagesAMemberWithForms(t *testing.T) {
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("status: %d %s", rec.Code, rec.Body)
 	}
-	rec = postForm(h, jkl, "/members/1/fee", url.Values{"version": {"3"}, "amount": {"25"}, "from": {"2026-03-01"}})
+	rec = postForm(h, jkl, "/members/1/switch", url.Values{"version": {"3"}, "subscription": {"1"}, "plan": {"2"}, "from": {"2026-03-01"}})
 	if rec.Code != http.StatusSeeOther {
-		t.Fatalf("fee: %d %s", rec.Code, rec.Body)
+		t.Fatalf("switch: %d %s", rec.Code, rec.Body)
 	}
 	rec = postForm(h, jkl, "/members/1/reverse", url.Values{"entry": {"3"}, "description": {"Väärä jäsen"}})
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("reverse: %d %s", rec.Code, rec.Body)
 	}
 	m := decode[memberJSON](t, get(h, jkl, "/api/members/1"))
-	if m.Status != "paused" || m.BalanceCents != -4000 || len(m.RecurringCharges) != 2 {
+	if m.Status != "paused" || m.BalanceCents != -4000 || len(m.Subscriptions) != 2 {
 		t.Errorf("after the forms: %+v", m)
 	}
 	page = get(h, jkl, "/members/1/history").Body.String()

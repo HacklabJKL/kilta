@@ -41,29 +41,15 @@ type NewMember struct {
 	// Older references the member's payments may still carry, kept as
 	// aliases so those payments still find them.
 	ReferenceAliases []string
-	// Recurring charges to start with, such as the membership fee.
-	Charges []NewRecurringCharge
-}
-
-// NewRecurringCharge is a recurring charge to add.
-type NewRecurringCharge struct {
-	Name        string
-	Amount      money.Cents
-	EveryMonths int // 1 if zero
-	StartsOn    date.Date
-	EndsOn      *date.Date
-	// The income account it is credited to; membership income if zero.
-	IncomeAccountID int64
-	// Send each period on an invoice of its own, with its own reference.
-	Invoiced bool
-	Note     string
+	// Plans to subscribe them to, such as the membership.
+	Subscriptions []NewSubscription
 }
 
 // ErrNoName means a member was given neither first names nor a last name.
 var ErrNoName = errors.New("a member needs a first or a last name")
 
 // AddMember creates a member with their reference, first membership interval
-// and recurring charges, all in one transaction.
+// and subscriptions, all in one transaction.
 func AddMember(ctx context.Context, db *sql.DB, m NewMember) (int64, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -153,21 +139,15 @@ func addMember(ctx context.Context, q *Queries, m NewMember) (int64, error) {
 			return 0, err
 		}
 	}
-	if len(m.Charges) > 0 {
-		accounts, err := LoadAccounts(ctx, q)
-		if err != nil {
+	for _, sub := range m.Subscriptions {
+		if _, err := Subscribe(ctx, q, id, sub); err != nil {
 			return 0, err
-		}
-		for _, c := range m.Charges {
-			if _, err := AddRecurringCharge(ctx, q, accounts, id, c); err != nil {
-				return 0, err
-			}
 		}
 	}
 	return id, nil
 }
 
-// MaxChargeDay is the latest day of the month a recurring charge can fall on.
+// MaxChargeDay is the latest day of the month a subscription can be charged on.
 const MaxChargeDay = 28
 
 // MaxMemberID is the highest member id a reference can be made from without
@@ -187,37 +167,7 @@ func claimReference(ctx context.Context, q *Queries, ref string, memberID int64)
 	return nil
 }
 
-// AddRecurringCharge starts charging a member for something on a schedule.
-//
-// It falls on the day of the month StartsOn does, so that day is at most the
-// 28th: a later one would fall short in some months, and a fee change there
-// would move the schedule to the shorter day for good.
-func AddRecurringCharge(ctx context.Context, q *Queries, accounts Accounts, memberID int64, c NewRecurringCharge) (int64, error) {
-	if day := c.StartsOn.Time().Day(); day > MaxChargeDay {
-		return 0, invalid("a recurring charge falls on day 1 to %d of the month, not the %dth", MaxChargeDay, day)
-	}
-	income := c.IncomeAccountID
-	if income == 0 {
-		income = accounts[ledger.MembershipIncome]
-	}
-	invoiced := int64(0)
-	if c.Invoiced {
-		invoiced = 1
-	}
-	return q.AddRecurringCharge(ctx, AddRecurringChargeParams{
-		MemberID:        memberID,
-		Name:            c.Name,
-		AmountCents:     c.Amount,
-		EveryMonths:     int64(max(c.EveryMonths, 1)),
-		StartsOn:        c.StartsOn,
-		EndsOn:          c.EndsOn,
-		IncomeAccountID: income,
-		Invoiced:        invoiced,
-		Note:            optional(c.Note),
-	})
-}
-
-// Accrue posts every missing recurring charge for one member up to and
+// Accrue posts every missing charge of one member's subscriptions up to and
 // including upTo, and returns how many it posted. Safe to run any number of
 // times.
 func Accrue(ctx context.Context, db *sql.DB, memberID int64, upTo date.Date, actor string) (int, error) {
@@ -225,17 +175,18 @@ func Accrue(ctx context.Context, db *sql.DB, memberID int64, upTo date.Date, act
 	return len(posted), err
 }
 
-// AccruedCharge is one period of a recurring charge that accrual posted, or
+// AccruedCharge is one period of a subscription that accrual posted, or
 // would post.
 type AccruedCharge struct {
-	RecurringChargeID int64
-	Name              string
-	Period            date.Date
-	Amount            money.Cents // positive: what the member is charged
+	SubscriptionID int64
+	Name           string
+	Period         date.Date
+	Amount         money.Cents // positive: what the member is charged
 }
 
-// accrueMember posts a member's missing recurring charges up to upTo, or
-// with dryRun only works out which they are, and returns them.
+// accrueMember posts a member's missing charges up to upTo, or with dryRun
+// only works out which they are, and returns them. Each period costs its
+// plan's price on its day, reduced if the member was on a reduced rate then.
 func accrueMember(ctx context.Context, db *sql.DB, memberID int64, upTo date.Date, actor string, dryRun bool) ([]AccruedCharge, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -248,7 +199,7 @@ func accrueMember(ctx context.Context, db *sql.DB, memberID int64, upTo date.Dat
 	if err != nil {
 		return nil, err
 	}
-	recurring, err := q.RecurringChargesOfMember(ctx, memberID)
+	subs, recurring, err := RecurringOfMember(ctx, q, memberID)
 	if err != nil {
 		return nil, err
 	}
@@ -258,19 +209,19 @@ func accrueMember(ctx context.Context, db *sql.DB, memberID int64, upTo date.Dat
 	}
 	charged := map[membership.Key]bool{}
 	for _, c := range chargedRows {
-		// Never NULL: the query asks only for charges of a recurring charge.
-		charged[membership.Key{RecurringID: c.RecurringChargeID.Int64, Period: *c.Period}] = true
+		// Never NULL: the query asks only for charges of a subscription.
+		charged[membership.Key{RecurringID: c.SubscriptionID.Int64, Period: *c.Period}] = true
 	}
 
-	byID := map[int64]RecurringCharge{}
-	for _, r := range recurring {
-		byID[r.ID] = r
+	byID := map[int64]SubscriptionDetail{}
+	for _, s := range subs {
+		byID[s.ID] = s
 	}
-	planned := membership.PlanCharges(intervals, Recurring(recurring), upTo, charged)
+	planned := membership.PlanCharges(intervals, recurring, upTo, charged)
 	if dryRun || len(planned) == 0 {
 		out := make([]AccruedCharge, len(planned))
 		for i, c := range planned {
-			out[i] = AccruedCharge{RecurringChargeID: c.RecurringID, Name: byID[c.RecurringID].Name, Period: c.Period, Amount: -c.Amount}
+			out[i] = AccruedCharge{SubscriptionID: c.RecurringID, Name: byID[c.RecurringID].Name, Period: c.Period, Amount: -c.Amount}
 		}
 		return out, nil
 	}
@@ -281,10 +232,10 @@ func accrueMember(ctx context.Context, db *sql.DB, memberID int64, upTo date.Dat
 
 	var posted []AccruedCharge
 	for _, c := range planned {
-		r, amount := byID[c.RecurringID], -c.Amount
-		description := r.Name + " " + string(c.Period)
+		s, amount := byID[c.RecurringID], -c.Amount
+		description := s.Name + " " + string(c.Period)
 		debit := ledger.Debit(accounts[ledger.Receivables], amount).For(memberID)
-		if r.Invoiced == 1 {
+		if s.Invoiced == 1 {
 			// The invoice's own entry would post the charge too, so it is
 			// made without items and the charge below is put on it.
 			inv, err := q.CreateInvoice(ctx, CreateInvoiceParams{
@@ -303,44 +254,29 @@ func accrueMember(ctx context.Context, db *sql.DB, memberID int64, upTo date.Dat
 		period := c.Period
 		_, ok, err := Post(ctx, q, ledger.Entry{
 			Date: c.Period, Description: description,
-			RecurringChargeID: c.RecurringID, Period: &period, CreatedBy: actor,
-			Lines: []ledger.Line{debit, ledger.Credit(r.IncomeAccountID, amount)},
+			SubscriptionID: c.RecurringID, Period: &period, CreatedBy: actor,
+			Lines: []ledger.Line{debit, ledger.Credit(s.IncomeAccountID, amount)},
 		})
 		if err != nil {
 			return nil, err
 		}
 		if ok {
-			posted = append(posted, AccruedCharge{RecurringChargeID: r.ID, Name: r.Name, Period: c.Period, Amount: amount})
+			posted = append(posted, AccruedCharge{SubscriptionID: s.ID, Name: s.Name, Period: c.Period, Amount: amount})
 		}
 	}
 	return posted, tx.Commit()
 }
 
-// Recurring converts recurring charges to their domain form.
-func Recurring(rows []RecurringCharge) []membership.Recurring {
-	out := make([]membership.Recurring, len(rows))
-	for i, r := range rows {
-		out[i] = membership.Recurring{
-			ID: r.ID, Amount: r.AmountCents, EveryMonths: int(r.EveryMonths),
-			StartsOn: r.StartsOn, EndsOn: r.EndsOn,
-		}
-	}
-	return out
-}
-
-// MonthlyFeeByMember is each member's recurring charges per month on day d.
+// MonthlyFeeByMember is what each member's subscriptions come to per month
+// on day d.
 func MonthlyFeeByMember(ctx context.Context, q *Queries, d date.Date) (map[int64]money.Cents, error) {
-	rows, err := q.AllRecurringCharges(ctx)
+	byMember, err := RecurringByMember(ctx, q)
 	if err != nil {
 		return nil, err
 	}
-	byMember := map[int64][]RecurringCharge{}
-	for _, r := range rows {
-		byMember[r.MemberID] = append(byMember[r.MemberID], r)
-	}
 	out := make(map[int64]money.Cents, len(byMember))
 	for id, rs := range byMember {
-		out[id] = membership.MonthlyFee(Recurring(rs), d)
+		out[id] = membership.MonthlyFee(rs, d)
 	}
 	return out, nil
 }

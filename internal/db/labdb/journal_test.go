@@ -62,7 +62,7 @@ func TestANewLabHasTheAccountsKiltaPostsTo(t *testing.T) {
 func TestAPaymentWithTheMemberReferenceCreditsTheirAccount(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
-	id, _ := labdb.AddMember(ctx, conn, jyvaskyla("2026-01-15", 20))
+	id, _ := labdb.AddMember(ctx, conn, jyvaskyla(t, conn, "2026-01-15", 20))
 	labdb.Accrue(ctx, conn, id, "2026-03-01", "test")
 	if b := balance(t, conn, id); b != money.Euros(-40) {
 		t.Fatalf("balance after two charges = %d", b)
@@ -79,7 +79,7 @@ func TestAPaymentWithTheMemberReferenceCreditsTheirAccount(t *testing.T) {
 func TestAReferenceFromBeforeStillFindsTheMember(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
-	id, _ := labdb.AddMember(ctx, conn, jyvaskyla("2026-01-15", 20))
+	id, _ := labdb.AddMember(ctx, conn, jyvaskyla(t, conn, "2026-01-15", 20))
 	if _, err := conn.ExecContext(ctx, `INSERT INTO payment_alias (member_id, kind, value) VALUES (?, 'reference', '12345')`, id); err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestAPaymentWithAnInvoiceReferenceSettlesThatInvoice(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
 	q := labdb.New(conn)
-	id, _ := labdb.AddMember(ctx, conn, jyvaskyla("2026-01-15", 20))
+	id, _ := labdb.AddMember(ctx, conn, jyvaskyla(t, conn, "2026-01-15", 20))
 	inv, err := labdb.CreateInvoice(ctx, conn, labdb.NewInvoice{
 		MemberID: id, IssuedOn: "2026-02-01", DueOn: "2026-02-15", OwnReference: true,
 		Items: []labdb.InvoiceItem{
@@ -142,8 +142,8 @@ func TestAPaymentWithAnInvoiceReferenceSettlesThatInvoice(t *testing.T) {
 func TestInvoicedRecurringChargesGetAnInvoiceEachPeriod(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
-	m := jyvaskyla("2026-01-15", 20)
-	m.Charges[0].Invoiced = true
+	m := jyvaskyla(t, conn, "2026-01-15", 20)
+	m.Subscriptions[0].PlanID = plan(t, conn, labdb.NewPlan{Name: "Laskulla", Price: money.Euros(20), Invoiced: true})
 	id, _ := labdb.AddMember(ctx, conn, m)
 	if n, err := labdb.Accrue(ctx, conn, id, "2026-03-01", "test"); err != nil || n != 2 {
 		t.Fatalf("posted %d, %v", n, err)
@@ -164,7 +164,7 @@ func TestInvoicedRecurringChargesGetAnInvoiceEachPeriod(t *testing.T) {
 func TestAMemberReferencePaymentSettlesOpenInvoicesOldestFirst(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
-	id, _ := labdb.AddMember(ctx, conn, jyvaskyla("2026-01-15", 20))
+	id, _ := labdb.AddMember(ctx, conn, jyvaskyla(t, conn, "2026-01-15", 20))
 	labdb.Accrue(ctx, conn, id, "2026-02-01", "test") // February's fee, 20
 	course, _ := labdb.CreateInvoice(ctx, conn, labdb.NewInvoice{
 		MemberID: id, IssuedOn: "2026-02-10", DueOn: "2026-02-24", OwnReference: true,
@@ -228,7 +228,7 @@ func TestUnmatchedMoneyWaitsInSuspenseUntilMatched(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
 	q := labdb.New(conn)
-	id, _ := labdb.AddMember(ctx, conn, jyvaskyla("2026-01-15", 20))
+	id, _ := labdb.AddMember(ctx, conn, jyvaskyla(t, conn, "2026-01-15", 20))
 	res := pay(t, conn, labdb.Payment{Amount: money.Euros(20), Reference: "nonsense", Counterparty: "T. Jäsen"})
 	if res.MemberID != 0 {
 		t.Fatalf("matched to %d", res.MemberID)
@@ -254,7 +254,7 @@ func TestUnmatchedMoneyWaitsInSuspenseUntilMatched(t *testing.T) {
 func TestAPaymentIsImportedOncePerSource(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
-	id, _ := labdb.AddMember(ctx, conn, jyvaskyla("2026-01-15", 20))
+	id, _ := labdb.AddMember(ctx, conn, jyvaskyla(t, conn, "2026-01-15", 20))
 	p := labdb.Payment{Amount: money.Euros(20), MemberID: id, Source: "holvi", SourceID: "123"}
 	if !pay(t, conn, p).Posted || pay(t, conn, p).Posted {
 		t.Error("the same Holvi payment should be posted once")
@@ -271,7 +271,7 @@ func TestAPaymentIsImportedOncePerSource(t *testing.T) {
 func TestAMistakeIsReversedNotEdited(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
-	id, _ := labdb.AddMember(ctx, conn, jyvaskyla("2026-01-15", 20))
+	id, _ := labdb.AddMember(ctx, conn, jyvaskyla(t, conn, "2026-01-15", 20))
 	res := pay(t, conn, labdb.Payment{Amount: money.Euros(20), MemberID: id})
 
 	for _, stmt := range []string{
@@ -317,7 +317,7 @@ func TestUndoneEntriesCountForNothing(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
 	q := labdb.New(conn)
-	id, _ := labdb.AddMember(ctx, conn, jyvaskyla("2025-12-15", 20))
+	id, _ := labdb.AddMember(ctx, conn, jyvaskyla(t, conn, "2025-12-15", 20))
 	if _, err := labdb.Accrue(ctx, conn, id, "2026-04-01", "test"); err != nil {
 		t.Fatal(err)
 	}

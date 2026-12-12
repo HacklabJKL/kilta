@@ -178,7 +178,7 @@ var fi = Messages{
 	FeeName:            "Jäsenmaksu",
 	AddMember:          "Lisää jäsen",
 	NewMember:          "Uusi jäsen",
-	NewMemberHelp:      "Nimi riittää. Hakija ei ole vielä jäsen, eikä häntä laskuteta ennen kuin hän liittyy. Maksu alkaa oletuksena liittymistä seuraavan kuun alusta.",
+	NewMemberHelp:      "Nimi riittää. Hakija ei ole vielä jäsen, eikä häntä laskuteta ennen kuin hän liittyy. Maksulajin veloitus alkaa oletuksena liittymistä seuraavan kuun alusta.",
 	Nick:               "Nimimerkki",
 	Phone:              "Puhelin",
 	LanguageLabel:      "Kieli",
@@ -188,17 +188,11 @@ var fi = Messages{
 	Notes:              "Muistiinpanot",
 	JoinedOn:           "Liittynyt",
 	StatusLabel:        "Tila",
-	MonthlyFee:         "Jäsenmaksu kuukaudessa",
-	FeeStartsOn:        "Maksu alkaen",
 	Save:               "Tallenna",
 	EditDetails:        "Muokkaa tietoja",
 	ChangeStatus:       "Muuta tilaa",
 	StatusHelp:         "Jäsen-tila aloittaa jäsenyyden annettuna päivänä, muut tilat päättävät sen. Tyhjä päivä on tämä päivä. Päättymispäivälle osuva maksu veloitetaan vielä.",
-	ChangeFee:          "Muuta maksua",
-	FeeHelp:            "Jo veloitetut maksut pysyvät ennallaan. Uutta summaa käytetään ensimmäisestä maksusta, joka osuu tälle päivälle tai sen jälkeen.",
-	FeeAmount:          "Uusi summa",
 	EffectiveFrom:      "Alkaen",
-	WhichCharge:        "Mikä maksu",
 	Note:               "Huomautus",
 	RecordPayment:      "Kirjaa maksu",
 	PaymentPlaceholder: "Tilisiirto, käteinen…",
@@ -218,8 +212,16 @@ var fi = Messages{
 			return "Tiedot"
 		case "status":
 			return "Tila"
-		case "fee":
-			return "Maksu"
+		case "subscribe":
+			return "Maksulaji lisätty"
+		case "switch_plan":
+			return "Maksulaji vaihdettu"
+		case "end_subscription":
+			return "Maksulaji lopetettu"
+		case "reduced_rate":
+			return "Alennettu maksu"
+		case "end_reduced_rate":
+			return "Alennettu maksu päättyi"
 		case "entry":
 			return "Maksu tai korjaus"
 		case "reverse":
@@ -592,7 +594,7 @@ var en = Messages{
 	FeeName:            "Membership",
 	AddMember:          "Add member",
 	NewMember:          "New member",
-	NewMemberHelp:      "A name is enough. An applicant is not a member yet and is not charged until they join. The fee starts on the 1st of the month after joining unless you say otherwise.",
+	NewMemberHelp:      "A name is enough. An applicant is not a member yet and is not charged until they join. The plan is charged from the 1st of the month after joining unless you say otherwise.",
 	Nick:               "Nick",
 	Phone:              "Phone",
 	LanguageLabel:      "Language",
@@ -602,17 +604,11 @@ var en = Messages{
 	Notes:              "Notes",
 	JoinedOn:           "Joined on",
 	StatusLabel:        "Status",
-	MonthlyFee:         "Monthly fee",
-	FeeStartsOn:        "Fee starts on",
 	Save:               "Save",
 	EditDetails:        "Edit details",
 	ChangeStatus:       "Change status",
 	StatusHelp:         "Becoming a member starts a membership on the day; the other statuses end it. An empty date is today. A charge falling on the last day is still charged.",
-	ChangeFee:          "Change fee",
-	FeeHelp:            "Fees already charged stay as they were. The new amount is used from the first fee on or after this date.",
-	FeeAmount:          "New amount",
 	EffectiveFrom:      "From",
-	WhichCharge:        "Which charge",
 	Note:               "Note",
 	RecordPayment:      "Record a payment",
 	PaymentPlaceholder: "Bank transfer, cash…",
@@ -632,8 +628,16 @@ var en = Messages{
 			return "Details"
 		case "status":
 			return "Status"
-		case "fee":
-			return "Fee"
+		case "subscribe":
+			return "Plan added"
+		case "switch_plan":
+			return "Plan switched"
+		case "end_subscription":
+			return "Plan ended"
+		case "reduced_rate":
+			return "Reduced rate"
+		case "end_reduced_rate":
+			return "Reduced rate ended"
 		case "entry":
 			return "Payment or correction"
 		case "reverse":

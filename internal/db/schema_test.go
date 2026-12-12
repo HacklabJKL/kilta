@@ -40,6 +40,8 @@ CREATE TABLE thing (
   price_cents INTEGER NOT NULL,
   due_date    DATE,
   paid_cents  CENTS_INTEGER NOT NULL CHECK (typeof(paid_cents) = 'integer'),
+  owed_cents  CENTS_INTEGER CHECK (typeof(owed_cents) IN ('integer', 'null')),
+  fee_cents   CENTS_INTEGER CHECK (fee_cents IS NULL OR fee_cents > 0),
   made_at     TIMESTAMP_TEXT NOT NULL CHECK (made_at IS strftime('%Y-%m-%dT%H:%M:%SZ', made_at))
 );
 `)}}
@@ -49,12 +51,13 @@ CREATE TABLE thing (
 		"thing.seen_at: named like a timestamp",
 		"thing.price_cents: named like money",
 		"thing.due_date: DATE",
+		"thing.fee_cents: CENTS_INTEGER needs",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missed %q; got:\n%s", want, got)
 		}
 	}
-	for _, fine := range []string{"thing.paid_cents", "thing.made_at"} {
+	for _, fine := range []string{"thing.paid_cents", "thing.owed_cents", "thing.made_at"} {
 		if strings.Contains(got, fine) {
 			t.Errorf("flagged a correct column %s:\n%s", fine, got)
 		}
@@ -139,7 +142,10 @@ func lintColumn(table, sql, col, typ string) []string {
 	case "TIMESTAMP_TEXT":
 		needs("CHECK (" + col + " IS strftime('%Y-%m-%dT%H:%M:%SZ', " + col + "))")
 	case "CENTS_INTEGER":
-		needs("CHECK (typeof(" + col + ") = 'integer')")
+		// A column that may be NULL says so in the same check.
+		if !strings.Contains(sql, "CHECK (typeof("+col+") IN ('integer', 'null'))") {
+			needs("CHECK (typeof(" + col + ") = 'integer')")
+		}
 	}
 	return p
 }

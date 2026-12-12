@@ -34,8 +34,8 @@ SELECT
   CAST(COALESCE((SELECT SUM(l.credit_cents) - SUM(l.debit_cents)
                  FROM journal_line l JOIN account a ON a.id = l.account_id AND a.role = 'receivables'
                  WHERE l.member_id = m.id), 0) AS CENTS_INTEGER) AS balance_cents,
-  CAST((SELECT MAX(e.period) FROM journal_entry e JOIN recurring_charge r ON r.id = e.recurring_charge_id
-        WHERE r.member_id = m.id) AS DATE_TEXT) AS last_charged_period
+  CAST((SELECT MAX(e.period) FROM journal_entry e JOIN subscription s ON s.id = e.subscription_id
+        WHERE s.member_id = m.id) AS DATE_TEXT) AS last_charged_period
 FROM member m
 ORDER BY COALESCE(m.last_name, m.first_names), m.first_names, m.id;
 
@@ -57,17 +57,31 @@ WHERE member_id = ? ORDER BY started_on;
 SELECT member_id, started_on, ended_on, reason FROM membership_interval
 ORDER BY member_id, started_on;
 
--- name: AddRecurringCharge :one
-INSERT INTO recurring_charge (member_id, name, amount_cents, every_months, starts_on, ends_on,
-                              income_account_id, invoiced, note)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+-- name: AddSubscription :one
+INSERT INTO subscription (member_id, plan_id, starts_on, ends_on, note)
+VALUES (?, ?, ?, ?, ?)
 RETURNING id;
 
--- name: RecurringChargesOfMember :many
-SELECT * FROM recurring_charge WHERE member_id = ? ORDER BY starts_on, id;
+-- name: SubscriptionsOfMember :many
+SELECT * FROM subscription_detail WHERE member_id = ? ORDER BY starts_on, id;
 
--- name: AllRecurringCharges :many
-SELECT * FROM recurring_charge ORDER BY member_id, starts_on, id;
+-- name: AllSubscriptions :many
+SELECT * FROM subscription_detail ORDER BY member_id, starts_on, id;
+
+-- name: ReducedRatesOfMember :many
+SELECT * FROM reduced_rate WHERE member_id = ? ORDER BY started_on, id;
+
+-- name: AllReducedRates :many
+SELECT * FROM reduced_rate ORDER BY member_id, started_on, id;
+
+-- name: AddReducedRate :one
+INSERT INTO reduced_rate (member_id, started_on, ended_on, reason) VALUES (?, ?, ?, ?) RETURNING id;
+
+-- name: EndReducedRate :exec
+UPDATE reduced_rate SET ended_on = ? WHERE id = ?;
+
+-- name: DeleteReducedRate :exec
+DELETE FROM reduced_rate WHERE id = ?;
 
 -- name: ReferenceAliases :many
 SELECT value FROM payment_alias WHERE member_id = ? AND kind = 'reference' ORDER BY id;
