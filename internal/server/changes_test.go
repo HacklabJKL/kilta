@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -25,21 +26,26 @@ func send(h http.Handler, method, host, path, body string, headers ...string) *h
 }
 
 type memberJSON struct {
-	ID               int64  `json:"id"`
-	Reference        string `json:"reference"`
-	FirstNames       string `json:"firstNames"`
-	Nick             string `json:"nick"`
-	Email            string `json:"email"`
-	Status           string `json:"status"`
-	Version          int64  `json:"version"`
-	BalanceCents     int64  `json:"balanceCents"`
-	RecurringCharges []struct {
+	ID              int64  `json:"id"`
+	Reference       string `json:"reference"`
+	FirstNames      string `json:"firstNames"`
+	Nick            string `json:"nick"`
+	Email           string `json:"email"`
+	Status          string `json:"status"`
+	Version         int64  `json:"version"`
+	BalanceCents    int64  `json:"balanceCents"`
+	MonthlyFeeCents int64  `json:"monthlyFeeCents"`
+	Subscriptions   []struct {
 		ID          int64  `json:"id"`
-		Name        string `json:"name"`
+		PlanID      int64  `json:"planId"`
+		Plan        string `json:"plan"`
 		AmountCents int64  `json:"amountCents"`
 		StartsOn    string `json:"startsOn"`
 		EndsOn      string `json:"endsOn"`
-	} `json:"recurringCharges"`
+	} `json:"subscriptions"`
+	ReducedRates []struct {
+		ID int64 `json:"id"`
+	} `json:"reducedRates"`
 	Intervals []struct {
 		StartedOn string `json:"startedOn"`
 		EndedOn   string `json:"endedOn"`
@@ -69,15 +75,19 @@ func expect(t *testing.T, rec *httptest.ResponseRecorder, code int) {
 func TestTheBoardAddsAMemberAndChangesTheirDetails(t *testing.T) {
 	h := setup(t, true)
 	rec := send(h, "POST", jkl, "/api/members",
-		`{"firstNames":"Uusi","lastName":"Jäsen","email":"uusi@example.test","joinedOn":"2026-03-10","fee":{"amountCents":1500}}`)
+		`{"firstNames":"Uusi","lastName":"Jäsen","email":"uusi@example.test","joinedOn":"2026-03-10","subscriptions":[{"plan":"Jäsenmaksu"}]}`)
 	expect(t, rec, http.StatusCreated)
 	m := decode[memberJSON](t, rec)
 	if rec.Header().Get("ETag") != `"1"` || m.Status != "active" || m.Reference != "RF57100023" {
 		t.Errorf("created %+v, etag %s", m, rec.Header().Get("ETag"))
 	}
-	// Jyväskylä's way and its language: from the 1st after joining, as Jäsenmaksu.
-	if len(m.RecurringCharges) != 1 || m.RecurringCharges[0].StartsOn != "2026-04-01" || m.RecurringCharges[0].Name != "Jäsenmaksu" {
-		t.Errorf("charges = %+v", m.RecurringCharges)
+	// Jyväskylä's way: from the 1st after joining, at the plan's price.
+	if len(m.Subscriptions) != 1 || m.Subscriptions[0].StartsOn != "2026-04-01" || m.Subscriptions[0].Plan != "Jäsenmaksu" ||
+		m.Subscriptions[0].AmountCents != 2000 || m.MonthlyFeeCents != 2000 {
+		t.Errorf("subscriptions = %+v", m.Subscriptions)
+	}
+	if rec := send(h, "POST", jkl, "/api/members", `{"lastName":"X","subscriptions":[{"plan":"Ei ole"}]}`); rec.Code != 422 {
+		t.Errorf("a plan that does not exist: %d %s", rec.Code, rec.Body)
 	}
 
 	rec = send(h, "PATCH", "jkl.example.test", "/api/members/2", `{"nick":"uusi","email":null}`, "If-Match", `"1"`)
@@ -126,7 +136,7 @@ func TestAnApplicantIsNotChargedUntilTheyJoin(t *testing.T) {
 	h := setup(t, true)
 	rec := send(h, "POST", jkl, "/api/members", `{"lastName":"Hakija","status":"applicant","joinedOn":"2026-01-01"}`)
 	expect(t, rec, 422)
-	rec = send(h, "POST", jkl, "/api/members", `{"lastName":"Hakija","status":"applicant","fee":{"amountCents":1000,"startsOn":"2026-02-01"}}`)
+	rec = send(h, "POST", jkl, "/api/members", `{"lastName":"Hakija","status":"applicant","subscriptions":[{"planId":1,"startsOn":"2026-02-01"}]}`)
 	expect(t, rec, http.StatusCreated)
 	if m := decode[memberJSON](t, rec); m.Status != "applicant" || len(m.Intervals) != 0 {
 		t.Errorf("applicant = %+v", m)
@@ -177,24 +187,100 @@ func TestStatusChangesPauseAndResumeCharging(t *testing.T) {
 	}
 }
 
-func TestANewFeeKeepsWhatWasChargedAlready(t *testing.T) {
-	h := setup(t, true)
-	rec := send(h, "POST", jkl, "/api/members/1/fees", `{"amountCents":2500,"effectiveFrom":"2026-03-01","note":"no student discount"}`)
+// Switching plans keeps what was charged already, and a member on a reduced
+// rate pays the plan's reduced price.
+func TestSwitchingPlansKeepsWhatWasChargedAlready(t *testing.T) {
+	h := setup(t, true) // member 1: plan 1 from February, charged through March
+	rec := send(h, "POST", jkl, "/api/members/1/subscriptions/1/switch", `{"plan":"Kannatusjäsenyys","effectiveFrom":"2026-03-01"}`)
 	expect(t, rec, 200)
 	m := decode[memberJSON](t, rec)
-	if len(m.RecurringCharges) != 2 || m.RecurringCharges[0].EndsOn != "2026-03-31" ||
-		m.RecurringCharges[1].StartsOn != "2026-04-01" || m.RecurringCharges[1].AmountCents != 2500 {
-		t.Errorf("charges = %+v", m.RecurringCharges)
+	if len(m.Subscriptions) != 2 || m.Subscriptions[0].EndsOn != "2026-03-31" ||
+		m.Subscriptions[1].StartsOn != "2026-04-01" || m.Subscriptions[1].AmountCents != 3000 {
+		t.Errorf("subscriptions = %+v", m.Subscriptions)
 	}
+	send(h, "POST", jkl, "/api/accrue", `{"upTo":"2026-04-01"}`)
+	if m := decode[memberJSON](t, get(h, jkl, "/api/members/1")); m.BalanceCents != -7000 {
+		t.Errorf("balance = %d, want February and March at 20 and April at 30", m.BalanceCents)
+	}
+	// Switching to the plan it already is changes nothing, so the version stays.
+	before := decode[memberJSON](t, get(h, jkl, "/api/members/1")).Version
+	rec = send(h, "POST", jkl, "/api/members/1/subscriptions/2/switch", `{"planId":2}`)
+	if m := decode[memberJSON](t, rec); m.Version != before {
+		t.Errorf("version went from %d to %d on no change", before, m.Version)
+	}
+	// Both plans of a group at once is refused.
+	if rec := send(h, "POST", jkl, "/api/members/1/subscriptions", `{"planId":1,"startsOn":"2026-05-01"}`); rec.Code != 422 {
+		t.Errorf("two plans of a group: %d %s", rec.Code, rec.Body)
+	}
+
+	rec = send(h, "POST", jkl, "/api/members/1/subscriptions/2/switch", `{"planId":1,"effectiveFrom":"2026-05-01"}`)
+	expect(t, rec, 200)
+	rec = send(h, "POST", jkl, "/api/members/1/reduced-rates", `{"from":"2026-05-01","reason":"student"}`)
+	expect(t, rec, 200)
+	if m := decode[memberJSON](t, rec); len(m.ReducedRates) != 1 || m.Subscriptions[2].AmountCents != 1000 {
+		t.Errorf("on the reduced rate: %+v", m)
+	}
+	send(h, "POST", jkl, "/api/accrue", `{"upTo":"2026-05-01"}`)
+	if m := decode[memberJSON](t, get(h, jkl, "/api/members/1")); m.BalanceCents != -8000 {
+		t.Errorf("balance = %d, want May at the reduced 10", m.BalanceCents)
+	}
+	rec = send(h, "POST", jkl, "/api/members/1/subscriptions/3/end", `{"on":"2026-05-31"}`)
+	if m := decode[memberJSON](t, rec); rec.Code != 200 || m.Subscriptions[2].EndsOn != "2026-05-31" {
+		t.Errorf("ended: %d %+v", rec.Code, m.Subscriptions)
+	}
+}
+
+// A plan's price rise reaches its subscribers from its day.
+func TestThePlansAPI(t *testing.T) {
+	h := setup(t, true)
+	type planJSON struct {
+		ID           int64    `json:"id"`
+		Name         string   `json:"name"`
+		PriceCents   int64    `json:"priceCents"`
+		Capabilities []string `json:"capabilities"`
+		Subscribers  int64    `json:"subscribers"`
+		Prices       []struct {
+			ID int64 `json:"id"`
+		} `json:"prices"`
+	}
+	plans := decode[struct{ Plans []planJSON }](t, get(h, jkl, "/api/plans")).Plans
+	if len(plans) != 2 || plans[0].Name != "Jäsenmaksu" || plans[0].PriceCents != 2000 {
+		t.Fatalf("plans = %+v", plans)
+	}
+	rec := send(h, "POST", jkl, "/api/plans", `{"name":"Kaappi","priceCents":500,"everyMonths":3,"capabilities":["locker.use"]}`)
+	expect(t, rec, http.StatusCreated)
+	if p := decode[planJSON](t, rec); p.Name != "Kaappi" || len(p.Capabilities) != 1 {
+		t.Errorf("created %+v", p)
+	}
+	if rec := send(h, "POST", jkl, "/api/plans", `{"name":"Kaappi","priceCents":500}`); rec.Code != 409 {
+		t.Errorf("a second plan of one name: %d", rec.Code)
+	}
+	rec = send(h, "PATCH", jkl, "/api/plans/1", `{"capabilities":["door.unlock"]}`)
+	if p := decode[planJSON](t, rec); rec.Code != 200 || len(p.Capabilities) != 1 {
+		t.Errorf("patched: %d %s", rec.Code, rec.Body)
+	}
+	if m := decode[struct {
+		Capabilities []struct {
+			Capability string `json:"capability"`
+			Plan       string `json:"plan"`
+		} `json:"capabilities"`
+	}](t, get(h, jkl, "/api/members/1")); len(m.Capabilities) != 1 || m.Capabilities[0].Plan != "Jäsenmaksu" {
+		t.Errorf("the member's capabilities should come with the plan: %+v", m.Capabilities)
+	}
+
+	if rec := send(h, "POST", jkl, "/api/plans/1/prices", `{"from":"2026-03-01","amountCents":2500}`); rec.Code != 422 {
+		t.Errorf("a price from a day already charged: %d %s", rec.Code, rec.Body)
+	}
+	rec = send(h, "POST", jkl, "/api/plans/1/prices", `{"from":"2026-04-01","amountCents":2500}`)
+	expect(t, rec, http.StatusCreated)
 	send(h, "POST", jkl, "/api/accrue", `{"upTo":"2026-04-01"}`)
 	if m := decode[memberJSON](t, get(h, jkl, "/api/members/1")); m.BalanceCents != -6500 {
 		t.Errorf("balance = %d, want February and March at 20 and April at 25", m.BalanceCents)
 	}
-	// The same again changes nothing, so the version stays.
-	before := decode[memberJSON](t, get(h, jkl, "/api/members/1")).Version
-	rec = send(h, "POST", jkl, "/api/members/1/fees", `{"amountCents":2500,"effectiveFrom":"2026-05-01"}`)
-	if m := decode[memberJSON](t, rec); m.Version != before {
-		t.Errorf("version went from %d to %d on no change", before, m.Version)
+	p := decode[planJSON](t, send(h, "POST", jkl, "/api/plans/1/prices", `{"from":"2027-01-01","amountCents":3000}`))
+	rec = send(h, "DELETE", jkl, "/api/plans/1/prices/"+strconv.FormatInt(p.Prices[2].ID, 10), "")
+	if p := decode[planJSON](t, rec); rec.Code != 200 || len(p.Prices) != 2 {
+		t.Errorf("taking back a price not charged at: %d %s", rec.Code, rec.Body)
 	}
 }
 
@@ -318,7 +404,14 @@ func TestWritesNeedTheBoard(t *testing.T) {
 		{"POST", "/api/members", `{"lastName":"X"}`},
 		{"PATCH", "/api/members/1", `{"nick":"x"}`},
 		{"POST", "/api/members/1/status", `{"status":"paused"}`},
-		{"POST", "/api/members/1/fees", `{"amountCents":0}`},
+		{"POST", "/api/members/1/subscriptions", `{"planId":2}`},
+		{"POST", "/api/members/1/subscriptions/1/end", `{}`},
+		{"POST", "/api/members/1/subscriptions/1/switch", `{"planId":2}`},
+		{"POST", "/api/members/1/reduced-rates", `{}`},
+		{"GET", "/api/plans", ""},
+		{"POST", "/api/plans", `{"name":"X","priceCents":1}`},
+		{"PATCH", "/api/plans/1", `{"archived":true}`},
+		{"POST", "/api/plans/1/prices", `{"from":"2027-01-01","amountCents":1}`},
 		{"POST", "/api/members/1/entries", `{"kind":"payment","amountCents":100}`},
 		{"POST", "/api/members/1/payments", `{"amountCents":100}`},
 		{"POST", "/api/members/1/entries/1/reverse", `{}`},

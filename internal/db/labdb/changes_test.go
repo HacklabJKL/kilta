@@ -37,7 +37,7 @@ func version(t *testing.T, conn *sql.DB, id int64) int64 {
 func TestAChangeRaisesTheVersionAndIsRecordedWithWhoMadeIt(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
-	id, _ := labdb.AddMember(ctx, conn, jyvaskyla("2026-01-15", 20))
+	id, _ := labdb.AddMember(ctx, conn, jyvaskyla(t, conn, "2026-01-15", 20))
 
 	_, err := labdb.ChangeMember(ctx, conn, id, labdb.Change{
 		Actor: "Hallitus (abc)", Action: "update", Detail: map[string]string{"nick": "testi"}, IfVersion: 1,
@@ -114,7 +114,7 @@ func TestDetailsCanBeClearedButNotBothNames(t *testing.T) {
 func TestAnApplicantJoinsAndAPauseStopsCharges(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
-	m := jyvaskyla("2026-01-15", 20)
+	m := jyvaskyla(t, conn, "2026-01-15", 20)
 	m.JoinedOn = nil
 	id, _ := labdb.AddMember(ctx, conn, m)
 	q := labdb.New(conn)
@@ -145,83 +145,10 @@ func TestAnApplicantJoinsAndAPauseStopsCharges(t *testing.T) {
 	}
 }
 
-func setFee(t *testing.T, conn *sql.DB, id int64, f labdb.FeeChange) labdb.FeeResult {
-	t.Helper()
-	var res labdb.FeeResult
-	change(t, conn, id, "fee", func(q *labdb.Queries) (bool, error) {
-		var err error
-		res, err = labdb.SetFee(context.Background(), q, id, f)
-		return res.Changed, err
-	})
-	return res
-}
-
-func TestANewFeeAppliesFromTheFirstPeriodNotYetCharged(t *testing.T) {
-	ctx := context.Background()
-	conn := open(t)
-	id, _ := labdb.AddMember(ctx, conn, jyvaskyla("2026-01-15", 20))
-	labdb.Accrue(ctx, conn, id, "2026-05-01", "test") // February to May at 20
-
-	// From April, but April and May are charged already: they keep their
-	// amount, and the new fee starts in June.
-	res := setFee(t, conn, id, labdb.FeeChange{Amount: money.Euros(15), From: "2026-04-01", Note: "student"})
-	if !res.Changed || res.StartsOn != "2026-06-01" || res.EndedID != 1 {
-		t.Fatalf("result = %+v", res)
-	}
-	charges, _ := labdb.New(conn).RecurringChargesOfMember(ctx, id)
-	if len(charges) != 2 || *charges[0].EndsOn != "2026-05-31" || charges[1].AmountCents != money.Euros(15) ||
-		charges[1].Name != "Jäsenmaksu" || charges[1].Note.String != "student" {
-		t.Fatalf("charges = %+v", charges)
-	}
-	labdb.Accrue(ctx, conn, id, "2026-07-01", "test")
-	if b := balance(t, conn, id); b != money.Euros(-4*20-2*15) {
-		t.Errorf("balance = %d", b)
-	}
-
-	// The same fee again is no change.
-	if res := setFee(t, conn, id, labdb.FeeChange{Amount: money.Euros(15), From: "2026-08-01"}); res.Changed {
-		t.Errorf("same fee: %+v", res)
-	}
-	// A fee that has not started yet is changed where it is.
-	res = setFee(t, conn, id, labdb.FeeChange{Amount: money.Euros(25), From: "2026-09-01"})
-	if res.StartsOn != "2026-09-01" {
-		t.Fatalf("result = %+v", res)
-	}
-	res = setFee(t, conn, id, labdb.FeeChange{Amount: money.Euros(30), From: "2026-09-01"})
-	charges, _ = labdb.New(conn).RecurringChargesOfMember(ctx, id)
-	if len(charges) != 3 || res.RecurringChargeID != charges[2].ID || charges[2].AmountCents != money.Euros(30) {
-		t.Errorf("charges = %+v", charges)
-	}
-}
-
-func TestAMemberWithoutAFeeGetsANewRecurringCharge(t *testing.T) {
-	ctx := context.Background()
-	conn := open(t)
-	id, _ := labdb.AddMember(ctx, conn, labdb.NewMember{FirstNames: "Ilman", LastName: "Maksua", JoinedOn: day("2026-01-15")})
-	if _, err := labdb.SetFee(ctx, labdb.New(conn), id, labdb.FeeChange{Amount: money.Euros(10), From: "2026-01-15"}); err == nil {
-		t.Error("a new charge without a name was allowed")
-	}
-	res := setFee(t, conn, id, labdb.FeeChange{Name: "Jäsenmaksu", Amount: money.Euros(10), From: "2026-01-15"})
-	if res.StartsOn != "2026-02-01" {
-		t.Errorf("a new fee starts on the next 1st: %+v", res)
-	}
-	res = setFee(t, conn, id, labdb.FeeChange{Name: "Kaappi", Amount: money.Euros(15), EveryMonths: 3, From: "2026-01-15", StartsOn: "2026-01-15"})
-	if res.StartsOn != "2026-01-15" {
-		t.Errorf("an explicit start: %+v", res)
-	}
-	// Two charges run now, so a change must say which.
-	if _, err := labdb.SetFee(ctx, labdb.New(conn), id, labdb.FeeChange{Amount: money.Euros(12), From: "2026-03-01"}); err == nil {
-		t.Error("an ambiguous fee change was allowed")
-	}
-	if n, _ := labdb.Accrue(ctx, conn, id, "2026-04-01", "test"); n != 4 {
-		t.Errorf("posted %d, want three months of fee and the locker's first quarter", n)
-	}
-}
-
 func TestAnAdjustmentIsABalancedEntryOnTheMembersAccount(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
-	id, _ := labdb.AddMember(ctx, conn, jyvaskyla("2026-01-15", 20))
+	id, _ := labdb.AddMember(ctx, conn, jyvaskyla(t, conn, "2026-01-15", 20))
 	labdb.Accrue(ctx, conn, id, "2026-03-01", "test")
 	q := labdb.New(conn)
 	accounts, _ := labdb.LoadAccounts(ctx, q)
@@ -254,8 +181,8 @@ func TestAnAdjustmentIsABalancedEntryOnTheMembersAccount(t *testing.T) {
 func TestOnlyTheMembersOwnEntriesAreReversedThroughThem(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
-	a, _ := labdb.AddMember(ctx, conn, jyvaskyla("2026-01-15", 20))
-	b, _ := labdb.AddMember(ctx, conn, jyvaskyla("2026-01-15", 20))
+	a, _ := labdb.AddMember(ctx, conn, jyvaskyla(t, conn, "2026-01-15", 20))
+	b, _ := labdb.AddMember(ctx, conn, jyvaskyla(t, conn, "2026-01-15", 20))
 	labdb.Accrue(ctx, conn, a, "2026-02-01", "test")
 	res := pay(t, conn, labdb.Payment{Amount: money.Euros(20), MemberID: b})
 	q := labdb.New(conn)
@@ -287,8 +214,8 @@ func TestOnlyTheMembersOwnEntriesAreReversedThroughThem(t *testing.T) {
 func TestAPaymentNamedForAnInvoiceSettlesIt(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
-	id, _ := labdb.AddMember(ctx, conn, jyvaskyla("2026-01-15", 20))
-	other, _ := labdb.AddMember(ctx, conn, jyvaskyla("2026-01-15", 20))
+	id, _ := labdb.AddMember(ctx, conn, jyvaskyla(t, conn, "2026-01-15", 20))
+	other, _ := labdb.AddMember(ctx, conn, jyvaskyla(t, conn, "2026-01-15", 20))
 	inv, err := labdb.CreateInvoice(ctx, conn, labdb.NewInvoice{
 		MemberID: id, IssuedOn: "2026-01-20", DueOn: "2026-02-03",
 		Items: []labdb.InvoiceItem{{Description: "Course", Amount: money.Euros(30)}},
@@ -308,8 +235,8 @@ func TestAPaymentNamedForAnInvoiceSettlesIt(t *testing.T) {
 func TestAccrueAllCanBeDryRunAndIsIdempotent(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
-	labdb.AddMember(ctx, conn, jyvaskyla("2026-01-15", 20))
-	labdb.AddMember(ctx, conn, jyvaskyla("2026-02-15", 10))
+	labdb.AddMember(ctx, conn, jyvaskyla(t, conn, "2026-01-15", 20))
+	labdb.AddMember(ctx, conn, jyvaskyla(t, conn, "2026-02-15", 10))
 	labdb.AddMember(ctx, conn, labdb.NewMember{FirstNames: "Hakija"})
 
 	dry, err := labdb.AccrueAll(ctx, conn, date.Must("2026-03-01"), "accrual", true)

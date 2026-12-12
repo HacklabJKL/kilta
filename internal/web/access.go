@@ -177,18 +177,17 @@ func doorAccess(r *http.Request, id int64) (views.DoorAccessView, error) {
 			d.Waiting++
 		}
 	}
-	grants, err := l.Q.CapabilitiesOfMember(ctx, id)
+	grants, err := labdb.MemberGrants(ctx, l.Q, id)
 	if err != nil {
 		return d, err
 	}
 	door := false
 	for _, g := range grants {
-		ag := access.Grant{Capability: g.Capability, GrantedOn: g.GrantedOn, RevokedOn: g.RevokedOn}
 		d.Capabilities = append(d.Capabilities, views.CapabilityLine{
-			Capability: g.Capability, GrantedOn: g.GrantedOn, RevokedOn: g.RevokedOn,
-			InForce: ag.InForce(d.Today), Open: ag.Open(d.Today),
+			Capability: g.Capability, GrantedOn: g.GrantedOn, RevokedOn: g.RevokedOn, Plan: g.Plan,
+			InForce: g.InForce(d.Today), Open: g.Plan == "" && g.Open(d.Today),
 		})
-		door = door || (g.Capability == access.DoorUnlock && ag.InForce(d.Today))
+		door = door || (g.Capability == access.DoorUnlock && g.InForce(d.Today))
 	}
 	// A credential grants nothing by itself; say so when someone has one
 	// but no door.unlock, so nobody wonders why the door stays shut.

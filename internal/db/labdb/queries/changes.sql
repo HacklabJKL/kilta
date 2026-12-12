@@ -28,16 +28,16 @@ ORDER BY started_on DESC, id DESC LIMIT 1;
 UPDATE membership_interval SET ended_on = ?, reason = ? WHERE id = ?;
 
 -- name: LastChargedPeriod :one
--- The latest period of a recurring charge that has been posted, or NULL.
+-- The latest period of a subscription that has been posted, or NULL.
 SELECT CAST(MAX(period) AS DATE_TEXT) AS period FROM journal_entry
-WHERE recurring_charge_id = CAST(@recurring_charge_id AS INTEGER);
+WHERE subscription_id = CAST(@subscription_id AS INTEGER);
 
--- name: EndRecurringCharge :exec
-UPDATE recurring_charge SET ends_on = ? WHERE id = ?;
+-- name: EndSubscription :exec
+UPDATE subscription SET ends_on = ? WHERE id = ?;
 
--- name: ChangeRecurringCharge :exec
--- Only for a charge that has posted nothing yet: posted charges never change.
-UPDATE recurring_charge SET amount_cents = ?, every_months = ?, note = ? WHERE id = ?;
+-- name: DeleteSubscription :exec
+-- Only one nothing was posted for: journal_entry refuses the rest.
+DELETE FROM subscription WHERE id = ?;
 
 -- name: EntryTouchesMember :one
 SELECT EXISTS (SELECT 1 FROM journal_line

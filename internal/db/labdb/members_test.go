@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -44,20 +45,60 @@ func assertBalanced(t *testing.T, conn *sql.DB) {
 
 func day(s string) *date.Date { d := date.Must(s); return &d }
 
-// jyvaskyla is Jyväskylä's way: a monthly fee from the 1st after joining.
-func jyvaskyla(joined string, euros int64) labdb.NewMember {
+// jyvaskyla is Jyväskylä's way: a monthly fee from the 1st after joining,
+// on a plan at that price ("Jäsenmaksu" for the first price a test uses).
+func jyvaskyla(t *testing.T, conn *sql.DB, joined string, euros int64) labdb.NewMember {
+	t.Helper()
 	return labdb.NewMember{
 		FirstNames: "Testi", LastName: "Jäsen", JoinedOn: day(joined),
-		Charges: []labdb.NewRecurringCharge{{
-			Name: "Jäsenmaksu", Amount: money.Euros(euros), StartsOn: date.NextPeriod(date.Must(joined)),
+		Subscriptions: []labdb.NewSubscription{{
+			PlanID: monthlyPlan(t, conn, euros), StartsOn: date.NextPeriod(date.Must(joined)),
 		}},
 	}
+}
+
+// monthlyPlan is a monthly plan at a price, made the first time it is asked
+// for. Its price has applied for as long as any test cares.
+func monthlyPlan(t *testing.T, conn *sql.DB, euros int64) int64 {
+	t.Helper()
+	ctx := context.Background()
+	plans, err := labdb.Plans(ctx, labdb.New(conn), "2026-01-01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range plans {
+		if p.EveryMonths == 1 && p.PriceOn("2026-01-01").Amount == money.Euros(euros) && !p.ExclusiveGroup.Valid {
+			return p.ID
+		}
+	}
+	name := "Jäsenmaksu"
+	if len(plans) > 0 {
+		name = fmt.Sprintf("Jäsenmaksu %d €", euros)
+	}
+	id, err := labdb.CreatePlan(ctx, conn, labdb.NewPlan{Name: name, Price: money.Euros(euros), PriceFrom: "2020-01-01"}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// plan makes a plan, its price in force from long before any test's dates.
+func plan(t *testing.T, conn *sql.DB, p labdb.NewPlan) int64 {
+	t.Helper()
+	if p.PriceFrom == "" {
+		p.PriceFrom = "2020-01-01"
+	}
+	id, err := labdb.CreatePlan(context.Background(), conn, p, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
 }
 
 func TestAddMemberAssignsTheReferenceForTheirID(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
-	id, err := labdb.AddMember(ctx, conn, jyvaskyla("2026-01-15", 20))
+	id, err := labdb.AddMember(ctx, conn, jyvaskyla(t, conn, "2026-01-15", 20))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +114,7 @@ func TestAddMemberAssignsTheReferenceForTheirID(t *testing.T) {
 func TestAMemberBroughtOverKeepsTheirReference(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
-	m := jyvaskyla("2026-01-15", 20)
+	m := jyvaskyla(t, conn, "2026-01-15", 20)
 	m.Reference = "RF18 5390 0754 7034"
 	id, err := labdb.AddMember(ctx, conn, m)
 	if err != nil {
@@ -108,7 +149,7 @@ func TestOnlyANameIsRequired(t *testing.T) {
 func TestTheReferenceCannotBeChanged(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
-	id, _ := labdb.AddMember(ctx, conn, jyvaskyla("2026-01-01", 20))
+	id, _ := labdb.AddMember(ctx, conn, jyvaskyla(t, conn, "2026-01-01", 20))
 	err := labdb.New(conn).SetMemberReference(ctx, labdb.SetMemberReferenceParams{
 		Reference: sql.NullString{String: "RF00", Valid: true}, ID: id,
 	})
@@ -120,7 +161,7 @@ func TestTheReferenceCannotBeChanged(t *testing.T) {
 func TestAccrueIsIdempotentAndFeedsTheBalance(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
-	id, _ := labdb.AddMember(ctx, conn, jyvaskyla("2026-01-15", 20))
+	id, _ := labdb.AddMember(ctx, conn, jyvaskyla(t, conn, "2026-01-15", 20))
 	n, err := labdb.Accrue(ctx, conn, id, "2026-04-01", "test")
 	if err != nil || n != 3 {
 		t.Fatalf("first run posted %d, %v; want 3", n, err)
@@ -156,9 +197,9 @@ func TestRecurringAndOneOffChargesLiveSideBySide(t *testing.T) {
 	q := labdb.New(conn)
 	id, err := labdb.AddMember(ctx, conn, labdb.NewMember{
 		FirstNames: "Tampere", LastName: "Style", JoinedOn: day("2025-12-15"),
-		Charges: []labdb.NewRecurringCharge{
-			{Name: "Membership", Amount: money.Euros(20), EveryMonths: 12, StartsOn: "2026-01-01"},
-			{Name: "Access", Amount: money.Euros(30), StartsOn: "2026-01-01"},
+		Subscriptions: []labdb.NewSubscription{
+			{PlanID: plan(t, conn, labdb.NewPlan{Name: "Membership", Price: money.Euros(20), EveryMonths: 12}), StartsOn: "2026-01-01"},
+			{PlanID: plan(t, conn, labdb.NewPlan{Name: "Access", Price: money.Euros(30)}), StartsOn: "2026-01-01"},
 		},
 	})
 	if err != nil {
@@ -183,7 +224,7 @@ func TestRecurringAndOneOffChargesLiveSideBySide(t *testing.T) {
 func TestApplicantsAreNeverCharged(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
-	m := jyvaskyla("2026-01-15", 20)
+	m := jyvaskyla(t, conn, "2026-01-15", 20)
 	m.JoinedOn = nil
 	id, _ := labdb.AddMember(ctx, conn, m)
 	if n, _ := labdb.Accrue(ctx, conn, id, "2026-04-01", "test"); n != 0 {
@@ -196,7 +237,7 @@ func TestApplicantsAreNeverCharged(t *testing.T) {
 func TestTheSchemaRejectsBadDatesAndTimestamps(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
-	labdb.AddMember(ctx, conn, jyvaskyla("2026-01-01", 20))
+	labdb.AddMember(ctx, conn, jyvaskyla(t, conn, "2026-01-01", 20))
 
 	rejected := map[string]string{
 		"impossible date":       `UPDATE member SET joined_on = '2026-02-30'`,

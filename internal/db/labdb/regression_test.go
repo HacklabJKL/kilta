@@ -19,7 +19,7 @@ func TestReversingOnAnInvoiceKeepsItsTotal(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
 	q := labdb.New(conn)
-	id, err := labdb.AddMember(ctx, conn, jyvaskyla("2026-01-15", 20))
+	id, err := labdb.AddMember(ctx, conn, jyvaskyla(t, conn, "2026-01-15", 20))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,30 +79,30 @@ func TestReversingOnAnInvoiceKeepsItsTotal(t *testing.T) {
 func TestRecurringChargesFallOnTheFirst28Days(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
-	m := jyvaskyla("2026-01-15", 20)
-	m.Charges[0].StartsOn = date.Must("2026-01-31")
+	m := jyvaskyla(t, conn, "2026-01-15", 20)
+	m.Subscriptions[0].StartsOn = date.Must("2026-01-31")
 	var invalid *labdb.Invalid
 	if _, err := labdb.AddMember(ctx, conn, m); !errors.As(err, &invalid) {
 		t.Errorf("a charge on the 31st: %v", err)
 	}
-	m.Charges[0].StartsOn = date.Must("2026-01-28")
+	m.Subscriptions[0].StartsOn = date.Must("2026-01-28")
 	id, err := labdb.AddMember(ctx, conn, m)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A new charge from a fee change is checked too.
-	_, err = labdb.SetFee(ctx, labdb.New(conn), id, labdb.FeeChange{
-		Name: "Kulkuoikeus", Amount: money.Euros(10), From: "2026-03-01", StartsOn: "2026-03-29",
+	// A subscription added later is checked too.
+	_, err = labdb.Subscribe(ctx, labdb.New(conn), id, labdb.NewSubscription{
+		PlanID: plan(t, conn, labdb.NewPlan{Name: "Kulkuoikeus", Price: money.Euros(10)}), StartsOn: "2026-03-29",
 	})
 	if !errors.As(err, &invalid) {
-		t.Errorf("a new charge on the 29th: %v", err)
+		t.Errorf("a new subscription on the 29th: %v", err)
 	}
 }
 
 func TestAnAliasCannotBeAnInvoiceReference(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
-	m := jyvaskyla("2026-01-15", 20)
+	m := jyvaskyla(t, conn, "2026-01-15", 20)
 	m.ReferenceAliases = []string{reference.ForInvoice(7)} // an invoice that does not exist yet
 	var invalid *labdb.Invalid
 	if _, err := labdb.CreateMember(ctx, conn, m, labdb.Change{Actor: "test", Action: "create"}); !errors.As(err, &invalid) {

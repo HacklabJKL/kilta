@@ -42,14 +42,14 @@ func (q *Queries) AddLine(ctx context.Context, arg AddLineParams) error {
 }
 
 const chargedPeriods = `-- name: ChargedPeriods :many
-SELECT e.recurring_charge_id, e.period
-FROM journal_entry e JOIN recurring_charge r ON r.id = e.recurring_charge_id
-WHERE r.member_id = ?
+SELECT e.subscription_id, e.period
+FROM journal_entry e JOIN subscription s ON s.id = e.subscription_id
+WHERE s.member_id = ?
 `
 
 type ChargedPeriodsRow struct {
-	RecurringChargeID sql.NullInt64
-	Period            *date.Date
+	SubscriptionID sql.NullInt64
+	Period         *date.Date
 }
 
 func (q *Queries) ChargedPeriods(ctx context.Context, memberID int64) ([]ChargedPeriodsRow, error) {
@@ -61,7 +61,7 @@ func (q *Queries) ChargedPeriods(ctx context.Context, memberID int64) ([]Charged
 	var items []ChargedPeriodsRow
 	for rows.Next() {
 		var i ChargedPeriodsRow
-		if err := rows.Scan(&i.RecurringChargeID, &i.Period); err != nil {
+		if err := rows.Scan(&i.SubscriptionID, &i.Period); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -77,7 +77,7 @@ func (q *Queries) ChargedPeriods(ctx context.Context, memberID int64) ([]Charged
 
 const createEntry = `-- name: CreateEntry :one
 INSERT INTO journal_entry
-  (entry_date, description, recurring_charge_id, period, source, source_id,
+  (entry_date, description, subscription_id, period, source, source_id,
    reference, counterparty, message, reverses_id, relates_to_id, created_by)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT DO NOTHING
@@ -85,18 +85,18 @@ RETURNING id
 `
 
 type CreateEntryParams struct {
-	EntryDate         date.Date
-	Description       string
-	RecurringChargeID sql.NullInt64
-	Period            *date.Date
-	Source            sql.NullString
-	SourceID          sql.NullString
-	Reference         sql.NullString
-	Counterparty      sql.NullString
-	Message           sql.NullString
-	ReversesID        sql.NullInt64
-	RelatesToID       sql.NullInt64
-	CreatedBy         sql.NullString
+	EntryDate      date.Date
+	Description    string
+	SubscriptionID sql.NullInt64
+	Period         *date.Date
+	Source         sql.NullString
+	SourceID       sql.NullString
+	Reference      sql.NullString
+	Counterparty   sql.NullString
+	Message        sql.NullString
+	ReversesID     sql.NullInt64
+	RelatesToID    sql.NullInt64
+	CreatedBy      sql.NullString
 }
 
 // No row comes back when the entry already exists: a period already charged,
@@ -105,7 +105,7 @@ func (q *Queries) CreateEntry(ctx context.Context, arg CreateEntryParams) (int64
 	row := q.db.QueryRowContext(ctx, createEntry,
 		arg.EntryDate,
 		arg.Description,
-		arg.RecurringChargeID,
+		arg.SubscriptionID,
 		arg.Period,
 		arg.Source,
 		arg.SourceID,
@@ -122,7 +122,7 @@ func (q *Queries) CreateEntry(ctx context.Context, arg CreateEntryParams) (int64
 }
 
 const getEntry = `-- name: GetEntry :one
-SELECT id, entry_date, description, recurring_charge_id, period, source, source_id, reference, counterparty, message, reverses_id, created_by, created_at, relates_to_id FROM journal_entry WHERE id = ?
+SELECT id, entry_date, description, subscription_id, period, source, source_id, reference, counterparty, message, reverses_id, created_by, created_at, relates_to_id FROM journal_entry WHERE id = ?
 `
 
 func (q *Queries) GetEntry(ctx context.Context, id int64) (JournalEntry, error) {
@@ -132,7 +132,7 @@ func (q *Queries) GetEntry(ctx context.Context, id int64) (JournalEntry, error) 
 		&i.ID,
 		&i.EntryDate,
 		&i.Description,
-		&i.RecurringChargeID,
+		&i.SubscriptionID,
 		&i.Period,
 		&i.Source,
 		&i.SourceID,
@@ -184,8 +184,8 @@ func (q *Queries) LinesOfEntry(ctx context.Context, entryID int64) ([]JournalLin
 }
 
 const statementOfMember = `-- name: StatementOfMember :many
-SELECT e.id AS entry_id, e.entry_date, e.description, e.recurring_charge_id, e.period,
-       e.reverses_id, e.relates_to_id, r.name AS charge_name, r.every_months,
+SELECT e.id AS entry_id, e.entry_date, e.description, e.subscription_id, e.period,
+       e.reverses_id, e.relates_to_id, s.name AS charge_name, s.every_months,
        l.debit_cents, l.credit_cents, l.invoice_id, l.description AS line_description,
        CAST(COALESCE((SELECT o.role FROM journal_line ol JOIN account o ON o.id = ol.account_id
                       WHERE ol.entry_id = e.id AND ol.member_id IS NULL
@@ -196,27 +196,27 @@ SELECT e.id AS entry_id, e.entry_date, e.description, e.recurring_charge_id, e.p
 FROM journal_line l
 JOIN journal_entry e ON e.id = l.entry_id
 JOIN account a ON a.id = l.account_id AND a.role = 'receivables'
-LEFT JOIN recurring_charge r ON r.id = e.recurring_charge_id
+LEFT JOIN subscription_detail s ON s.id = e.subscription_id
 WHERE l.member_id = CAST(?1 AS INTEGER)
 ORDER BY e.entry_date, e.id, l.id
 `
 
 type StatementOfMemberRow struct {
-	EntryID           int64
-	EntryDate         date.Date
-	Description       string
-	RecurringChargeID sql.NullInt64
-	Period            *date.Date
-	ReversesID        sql.NullInt64
-	RelatesToID       sql.NullInt64
-	ChargeName        sql.NullString
-	EveryMonths       sql.NullInt64
-	DebitCents        money.Cents
-	CreditCents       money.Cents
-	InvoiceID         sql.NullInt64
-	LineDescription   sql.NullString
-	CounterRole       string
-	OtherMemberID     int64
+	EntryID         int64
+	EntryDate       date.Date
+	Description     string
+	SubscriptionID  sql.NullInt64
+	Period          *date.Date
+	ReversesID      sql.NullInt64
+	RelatesToID     sql.NullInt64
+	ChargeName      sql.NullString
+	EveryMonths     sql.NullInt64
+	DebitCents      money.Cents
+	CreditCents     money.Cents
+	InvoiceID       sql.NullInt64
+	LineDescription sql.NullString
+	CounterRole     string
+	OtherMemberID   int64
 }
 
 // A member's lines on the receivables account, oldest first, with what each
@@ -238,7 +238,7 @@ func (q *Queries) StatementOfMember(ctx context.Context, memberID int64) ([]Stat
 			&i.EntryID,
 			&i.EntryDate,
 			&i.Description,
-			&i.RecurringChargeID,
+			&i.SubscriptionID,
 			&i.Period,
 			&i.ReversesID,
 			&i.RelatesToID,

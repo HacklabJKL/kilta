@@ -34,36 +34,23 @@ func (q *Queries) AddInterval(ctx context.Context, arg AddIntervalParams) error 
 	return err
 }
 
-const addRecurringCharge = `-- name: AddRecurringCharge :one
-INSERT INTO recurring_charge (member_id, name, amount_cents, every_months, starts_on, ends_on,
-                              income_account_id, invoiced, note)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id
+const addReducedRate = `-- name: AddReducedRate :one
+INSERT INTO reduced_rate (member_id, started_on, ended_on, reason) VALUES (?, ?, ?, ?) RETURNING id
 `
 
-type AddRecurringChargeParams struct {
-	MemberID        int64
-	Name            string
-	AmountCents     money.Cents
-	EveryMonths     int64
-	StartsOn        date.Date
-	EndsOn          *date.Date
-	IncomeAccountID int64
-	Invoiced        int64
-	Note            sql.NullString
+type AddReducedRateParams struct {
+	MemberID  int64
+	StartedOn date.Date
+	EndedOn   *date.Date
+	Reason    sql.NullString
 }
 
-func (q *Queries) AddRecurringCharge(ctx context.Context, arg AddRecurringChargeParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, addRecurringCharge,
+func (q *Queries) AddReducedRate(ctx context.Context, arg AddReducedRateParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, addReducedRate,
 		arg.MemberID,
-		arg.Name,
-		arg.AmountCents,
-		arg.EveryMonths,
-		arg.StartsOn,
-		arg.EndsOn,
-		arg.IncomeAccountID,
-		arg.Invoiced,
-		arg.Note,
+		arg.StartedOn,
+		arg.EndedOn,
+		arg.Reason,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -83,6 +70,33 @@ type AddReferenceAliasParams struct {
 func (q *Queries) AddReferenceAlias(ctx context.Context, arg AddReferenceAliasParams) error {
 	_, err := q.db.ExecContext(ctx, addReferenceAlias, arg.MemberID, arg.Value, arg.Note)
 	return err
+}
+
+const addSubscription = `-- name: AddSubscription :one
+INSERT INTO subscription (member_id, plan_id, starts_on, ends_on, note)
+VALUES (?, ?, ?, ?, ?)
+RETURNING id
+`
+
+type AddSubscriptionParams struct {
+	MemberID int64
+	PlanID   int64
+	StartsOn date.Date
+	EndsOn   *date.Date
+	Note     sql.NullString
+}
+
+func (q *Queries) AddSubscription(ctx context.Context, arg AddSubscriptionParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, addSubscription,
+		arg.MemberID,
+		arg.PlanID,
+		arg.StartsOn,
+		arg.EndsOn,
+		arg.Note,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const allIntervals = `-- name: AllIntervals :many
@@ -125,30 +139,64 @@ func (q *Queries) AllIntervals(ctx context.Context) ([]AllIntervalsRow, error) {
 	return items, nil
 }
 
-const allRecurringCharges = `-- name: AllRecurringCharges :many
-SELECT id, member_id, name, amount_cents, every_months, starts_on, ends_on, income_account_id, invoiced, note FROM recurring_charge ORDER BY member_id, starts_on, id
+const allReducedRates = `-- name: AllReducedRates :many
+SELECT id, member_id, started_on, ended_on, reason FROM reduced_rate ORDER BY member_id, started_on, id
 `
 
-func (q *Queries) AllRecurringCharges(ctx context.Context) ([]RecurringCharge, error) {
-	rows, err := q.db.QueryContext(ctx, allRecurringCharges)
+func (q *Queries) AllReducedRates(ctx context.Context) ([]ReducedRate, error) {
+	rows, err := q.db.QueryContext(ctx, allReducedRates)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []RecurringCharge
+	var items []ReducedRate
 	for rows.Next() {
-		var i RecurringCharge
+		var i ReducedRate
 		if err := rows.Scan(
 			&i.ID,
 			&i.MemberID,
-			&i.Name,
-			&i.AmountCents,
-			&i.EveryMonths,
+			&i.StartedOn,
+			&i.EndedOn,
+			&i.Reason,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const allSubscriptions = `-- name: AllSubscriptions :many
+SELECT id, member_id, plan_id, starts_on, ends_on, note, name, every_months, income_account_id, invoiced, exclusive_group FROM subscription_detail ORDER BY member_id, starts_on, id
+`
+
+func (q *Queries) AllSubscriptions(ctx context.Context) ([]SubscriptionDetail, error) {
+	rows, err := q.db.QueryContext(ctx, allSubscriptions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SubscriptionDetail
+	for rows.Next() {
+		var i SubscriptionDetail
+		if err := rows.Scan(
+			&i.ID,
+			&i.MemberID,
+			&i.PlanID,
 			&i.StartsOn,
 			&i.EndsOn,
+			&i.Note,
+			&i.Name,
+			&i.EveryMonths,
 			&i.IncomeAccountID,
 			&i.Invoiced,
-			&i.Note,
+			&i.ExclusiveGroup,
 		); err != nil {
 			return nil, err
 		}
@@ -203,6 +251,29 @@ func (q *Queries) CreateMember(ctx context.Context, arg CreateMemberParams) (int
 	var id int64
 	err := row.Scan(&id)
 	return id, err
+}
+
+const deleteReducedRate = `-- name: DeleteReducedRate :exec
+DELETE FROM reduced_rate WHERE id = ?
+`
+
+func (q *Queries) DeleteReducedRate(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, deleteReducedRate, id)
+	return err
+}
+
+const endReducedRate = `-- name: EndReducedRate :exec
+UPDATE reduced_rate SET ended_on = ? WHERE id = ?
+`
+
+type EndReducedRateParams struct {
+	EndedOn *date.Date
+	ID      int64
+}
+
+func (q *Queries) EndReducedRate(ctx context.Context, arg EndReducedRateParams) error {
+	_, err := q.db.ExecContext(ctx, endReducedRate, arg.EndedOn, arg.ID)
+	return err
 }
 
 const getMember = `-- name: GetMember :one
@@ -271,8 +342,8 @@ SELECT
   CAST(COALESCE((SELECT SUM(l.credit_cents) - SUM(l.debit_cents)
                  FROM journal_line l JOIN account a ON a.id = l.account_id AND a.role = 'receivables'
                  WHERE l.member_id = m.id), 0) AS CENTS_INTEGER) AS balance_cents,
-  CAST((SELECT MAX(e.period) FROM journal_entry e JOIN recurring_charge r ON r.id = e.recurring_charge_id
-        WHERE r.member_id = m.id) AS DATE_TEXT) AS last_charged_period
+  CAST((SELECT MAX(e.period) FROM journal_entry e JOIN subscription s ON s.id = e.subscription_id
+        WHERE s.member_id = m.id) AS DATE_TEXT) AS last_charged_period
 FROM member m
 ORDER BY COALESCE(m.last_name, m.first_names), m.first_names, m.id
 `
@@ -348,30 +419,25 @@ func (q *Queries) MemberIDTaken(ctx context.Context, id int64) (int64, error) {
 	return taken, err
 }
 
-const recurringChargesOfMember = `-- name: RecurringChargesOfMember :many
-SELECT id, member_id, name, amount_cents, every_months, starts_on, ends_on, income_account_id, invoiced, note FROM recurring_charge WHERE member_id = ? ORDER BY starts_on, id
+const reducedRatesOfMember = `-- name: ReducedRatesOfMember :many
+SELECT id, member_id, started_on, ended_on, reason FROM reduced_rate WHERE member_id = ? ORDER BY started_on, id
 `
 
-func (q *Queries) RecurringChargesOfMember(ctx context.Context, memberID int64) ([]RecurringCharge, error) {
-	rows, err := q.db.QueryContext(ctx, recurringChargesOfMember, memberID)
+func (q *Queries) ReducedRatesOfMember(ctx context.Context, memberID int64) ([]ReducedRate, error) {
+	rows, err := q.db.QueryContext(ctx, reducedRatesOfMember, memberID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []RecurringCharge
+	var items []ReducedRate
 	for rows.Next() {
-		var i RecurringCharge
+		var i ReducedRate
 		if err := rows.Scan(
 			&i.ID,
 			&i.MemberID,
-			&i.Name,
-			&i.AmountCents,
-			&i.EveryMonths,
-			&i.StartsOn,
-			&i.EndsOn,
-			&i.IncomeAccountID,
-			&i.Invoiced,
-			&i.Note,
+			&i.StartedOn,
+			&i.EndedOn,
+			&i.Reason,
 		); err != nil {
 			return nil, err
 		}
@@ -439,4 +505,43 @@ type SetMemberReferenceParams struct {
 func (q *Queries) SetMemberReference(ctx context.Context, arg SetMemberReferenceParams) error {
 	_, err := q.db.ExecContext(ctx, setMemberReference, arg.Reference, arg.ID)
 	return err
+}
+
+const subscriptionsOfMember = `-- name: SubscriptionsOfMember :many
+SELECT id, member_id, plan_id, starts_on, ends_on, note, name, every_months, income_account_id, invoiced, exclusive_group FROM subscription_detail WHERE member_id = ? ORDER BY starts_on, id
+`
+
+func (q *Queries) SubscriptionsOfMember(ctx context.Context, memberID int64) ([]SubscriptionDetail, error) {
+	rows, err := q.db.QueryContext(ctx, subscriptionsOfMember, memberID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SubscriptionDetail
+	for rows.Next() {
+		var i SubscriptionDetail
+		if err := rows.Scan(
+			&i.ID,
+			&i.MemberID,
+			&i.PlanID,
+			&i.StartsOn,
+			&i.EndsOn,
+			&i.Note,
+			&i.Name,
+			&i.EveryMonths,
+			&i.IncomeAccountID,
+			&i.Invoiced,
+			&i.ExclusiveGroup,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

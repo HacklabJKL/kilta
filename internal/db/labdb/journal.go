@@ -11,7 +11,7 @@ import (
 )
 
 // Post writes a journal entry, refusing it if it does not balance. posted is
-// false when the entry already existed (the same period of a recurring
+// false when the entry already existed (the same period of a subscription
 // charge, or the same imported transaction); that is not an error.
 //
 // Call it with Queries on a transaction, so an entry is never half written.
@@ -20,18 +20,18 @@ func Post(ctx context.Context, q *Queries, e ledger.Entry) (id int64, posted boo
 		return 0, false, err
 	}
 	id, err = q.CreateEntry(ctx, CreateEntryParams{
-		EntryDate:         e.Date,
-		Description:       e.Description,
-		RecurringChargeID: optionalID(e.RecurringChargeID),
-		Period:            e.Period,
-		Source:            optional(e.Source),
-		SourceID:          optional(e.SourceID),
-		Reference:         optional(e.Reference),
-		Counterparty:      optional(e.Counterparty),
-		Message:           optional(e.Message),
-		ReversesID:        optionalID(e.Reverses),
-		RelatesToID:       optionalID(e.RelatesTo),
-		CreatedBy:         optional(e.CreatedBy),
+		EntryDate:      e.Date,
+		Description:    e.Description,
+		SubscriptionID: optionalID(e.SubscriptionID),
+		Period:         e.Period,
+		Source:         optional(e.Source),
+		SourceID:       optional(e.SourceID),
+		Reference:      optional(e.Reference),
+		Counterparty:   optional(e.Counterparty),
+		Message:        optional(e.Message),
+		ReversesID:     optionalID(e.Reverses),
+		RelatesToID:    optionalID(e.RelatesTo),
+		CreatedBy:      optional(e.CreatedBy),
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, false, nil

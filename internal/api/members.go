@@ -30,31 +30,40 @@ type Member struct {
 	Nick            string            `json:"nick,omitempty"`
 	Status          membership.Status `json:"status" enum:"active,paused,unpaid,former,applicant"`
 	BalanceCents    int64             `json:"balanceCents" doc:"Credits minus debits on the member's account. Negative means the member owes the lab."`
-	MonthlyFeeCents int64             `json:"monthlyFeeCents" doc:"The member's recurring charges per month today: a yearly 120.00 counts as 10.00."`
+	MonthlyFeeCents int64             `json:"monthlyFeeCents" doc:"What the member's subscriptions come to per month today: a yearly 120.00 counts as 10.00."`
 }
 
-// RecurringCharge is something a member is charged for on a schedule.
-type RecurringCharge struct {
+// Subscription is a member's subscription to one of the lab's plans.
+type Subscription struct {
 	ID          int64      `json:"id"`
-	Name        string     `json:"name" example:"Membership"`
-	AmountCents int64      `json:"amountCents" minimum:"0"`
-	EveryMonths int64      `json:"everyMonths" minimum:"1" doc:"1 for monthly, 12 for yearly."`
+	PlanID      int64      `json:"planId"`
+	Plan        string     `json:"plan" example:"Membership" doc:"The plan's name."`
+	EveryMonths int64      `json:"everyMonths" minimum:"1" doc:"1 for monthly, 12 for yearly: the plan's."`
+	AmountCents int64      `json:"amountCents" minimum:"0" doc:"What the member pays for it per period today (or when it starts): the plan's price, or its reduced price if they are on a reduced rate."`
 	StartsOn    date.Date  `json:"startsOn" format:"date" doc:"The first charge falls on this day, the rest every everyMonths months after it."`
-	EndsOn      *date.Date `json:"endsOn,omitempty" format:"date" doc:"No charge falls after this day."`
+	EndsOn      *date.Date `json:"endsOn,omitempty" format:"date" doc:"Its last day: no charge falls after it, and the plan's capabilities end with it."`
 	Note        string     `json:"note,omitempty"`
+}
+
+// ReducedRate is a span during which the member pays plans' reduced prices.
+type ReducedRate struct {
+	ID        int64      `json:"id"`
+	StartedOn date.Date  `json:"startedOn" format:"date"`
+	EndedOn   *date.Date `json:"endedOn,omitempty" format:"date" doc:"Its last day; absent while it runs."`
+	Reason    string     `json:"reason,omitempty" example:"student"`
 }
 
 // StatementLine is one line of a member's account: a debit (a charge) or a
 // credit (a payment, a credit note) on their receivable.
 type StatementLine struct {
-	EntryID           int64      `json:"entryId" doc:"The journal entry. For a payment, also the receipt number."`
-	Date              date.Date  `json:"date" format:"date"`
-	Description       string     `json:"description"`
-	DebitCents        int64      `json:"debitCents" doc:"Adds to what the member owes."`
-	CreditCents       int64      `json:"creditCents" doc:"Takes from what the member owes."`
-	InvoiceID         int64      `json:"invoiceId,omitempty" doc:"The invoice this line belongs to, if any."`
-	RecurringChargeID int64      `json:"recurringChargeId,omitempty" doc:"The recurring charge this is a period of."`
-	Period            *date.Date `json:"period,omitempty" format:"date" doc:"The day this period of the recurring charge fell on."`
+	EntryID        int64      `json:"entryId" doc:"The journal entry. For a payment, also the receipt number."`
+	Date           date.Date  `json:"date" format:"date"`
+	Description    string     `json:"description"`
+	DebitCents     int64      `json:"debitCents" doc:"Adds to what the member owes."`
+	CreditCents    int64      `json:"creditCents" doc:"Takes from what the member owes."`
+	InvoiceID      int64      `json:"invoiceId,omitempty" doc:"The invoice this line belongs to, if any."`
+	SubscriptionID int64      `json:"subscriptionId,omitempty" doc:"The subscription this is a period of."`
+	Period         *date.Date `json:"period,omitempty" format:"date" doc:"The day this period of the subscription fell on."`
 }
 
 // Invoice is an invoice to the member.
@@ -70,13 +79,14 @@ type Invoice struct {
 // MemberDetail is a member with their ledger.
 type MemberDetail struct {
 	Member
-	Email     string            `json:"email,omitempty"`
-	Language  string            `json:"language,omitempty" doc:"Absent when the member uses the lab's default."`
-	JoinedOn  *date.Date        `json:"joinedOn,omitempty" format:"date" doc:"Absent for an applicant."`
-	Version   int64             `json:"version" doc:"Raised by every change, for If-Match."`
-	Charges   []RecurringCharge `json:"recurringCharges"`
-	Invoices  []Invoice         `json:"invoices"`
-	Statement []StatementLine   `json:"statement" doc:"The member's account, oldest first."`
+	Email         string          `json:"email,omitempty"`
+	Language      string          `json:"language,omitempty" doc:"Absent when the member uses the lab's default."`
+	JoinedOn      *date.Date      `json:"joinedOn,omitempty" format:"date" doc:"Absent for an applicant."`
+	Version       int64           `json:"version" doc:"Raised by every change, for If-Match."`
+	Subscriptions []Subscription  `json:"subscriptions"`
+	ReducedRates  []ReducedRate   `json:"reducedRates"`
+	Invoices      []Invoice       `json:"invoices"`
+	Statement     []StatementLine `json:"statement" doc:"The member's account, oldest first."`
 	MemberDetailMore
 	// Door access
 	Credentials  []Credential      `json:"credentials"`
@@ -104,6 +114,7 @@ func Register(api huma.API) {
 	}, getMember)
 
 	registerChanges(api)
+	registerPlans(api)
 	registerAccess(api)
 	registerBank(api)
 	registerSignIn(api)
@@ -202,7 +213,7 @@ func memberDetail(ctx context.Context, id int64) (*getMemberOutput, error) {
 		d.Statement[i] = StatementLine{
 			EntryID: e.EntryID, Date: e.EntryDate, Description: description,
 			DebitCents: int64(e.DebitCents), CreditCents: int64(e.CreditCents),
-			InvoiceID: e.InvoiceID.Int64, RecurringChargeID: e.RecurringChargeID.Int64, Period: e.Period,
+			InvoiceID: e.InvoiceID.Int64, SubscriptionID: e.SubscriptionID.Int64, Period: e.Period,
 		}
 	}
 	for i, inv := range invoices {
@@ -211,18 +222,28 @@ func memberDetail(ctx context.Context, id int64) (*getMemberOutput, error) {
 			TotalCents: int64(inv.TotalCents), OpenCents: int64(inv.Open),
 		}
 	}
-	recurring, err := l.Q.RecurringChargesOfMember(ctx, id)
+	subs, recurring, err := labdb.RecurringOfMember(ctx, l.Q, id)
 	if err != nil {
 		return nil, err
 	}
-	d.Charges = make([]RecurringCharge, len(recurring))
-	for i, r := range recurring {
-		d.Charges[i] = RecurringCharge{
-			ID: r.ID, Name: r.Name, AmountCents: int64(r.AmountCents), EveryMonths: r.EveryMonths,
-			StartsOn: r.StartsOn, EndsOn: r.EndsOn, Note: r.Note.String,
+	today := l.Today()
+	d.Subscriptions = make([]Subscription, len(subs))
+	for i, s := range subs {
+		d.Subscriptions[i] = Subscription{
+			ID: s.ID, PlanID: s.PlanID, Plan: s.Name, EveryMonths: s.EveryMonths,
+			AmountCents: int64(recurring[i].AmountOn(max(today, s.StartsOn))),
+			StartsOn:    s.StartsOn, EndsOn: s.EndsOn, Note: s.Note.String,
 		}
 	}
-	d.MonthlyFeeCents = int64(membership.MonthlyFee(labdb.Recurring(recurring), l.Today()))
+	rates, err := l.Q.ReducedRatesOfMember(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	d.ReducedRates = make([]ReducedRate, len(rates))
+	for i, r := range rates {
+		d.ReducedRates[i] = ReducedRate{ID: r.ID, StartedOn: r.StartedOn, EndedOn: r.EndedOn, Reason: r.Reason.String}
+	}
+	d.MonthlyFeeCents = int64(membership.MonthlyFee(recurring, today))
 	if d.MemberDetailMore, err = moreDetail(ctx, l, m, intervals); err != nil {
 		return nil, err
 	}

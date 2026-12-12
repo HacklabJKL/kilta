@@ -4,10 +4,12 @@
 // they fall due, payments are credited as they arrive, and the balance is the
 // sum. Negative means the member owes the lab.
 //
-// A member can have any number of recurring charges, each on its own schedule:
-// a monthly membership, a yearly association fee, a locker every three months.
-// Labs that think in prepaid time ("paid until") can still be shown it: it is
-// how far the balance covers the charges ahead.
+// A member can have any number of subscriptions to the lab's plans, each on
+// its own schedule: a monthly membership, a yearly association fee, a locker
+// every three months. A plan's price can change from a day on, and members on
+// a reduced rate pay its reduced price, so what a period costs is worked out
+// for its own day. Labs that think in prepaid time ("paid until") can still
+// be shown it: it is how far the balance covers the charges ahead.
 //
 // # Why accrual is a pure function of the whole history
 //
@@ -42,16 +44,54 @@ func (iv Interval) Contains(d date.Date) bool {
 	return iv.StartedOn <= d && (iv.EndedOn == nil || d <= *iv.EndedOn)
 }
 
-// Recurring is something charged again and again.
+// Recurring is something charged again and again: a subscription to a plan.
 type Recurring struct {
 	ID          int64
-	Amount      money.Cents
 	EveryMonths int
 	// The first charge falls on StartsOn, the next EveryMonths months after
 	// it, and so on, on the same day of the month where there is one.
 	StartsOn date.Date
 	// No charge falls after EndsOn. Nil while it runs.
 	EndsOn *date.Date
+	// The plan's prices, oldest first.
+	Prices []Price
+	// When the member pays reduced prices.
+	Reduced []Interval
+}
+
+// Price is what a plan costs from a day on. Reduced is nil when the plan has
+// no reduced price, and members on a reduced rate pay Amount too.
+type Price struct {
+	From    date.Date
+	Amount  money.Cents
+	Reduced *money.Cents
+}
+
+// Fixed is a single price that has always applied.
+func Fixed(amount money.Cents) []Price { return []Price{{Amount: amount}} }
+
+// PriceOn is the price in force on day d: the latest from d or before, or
+// the first one if d is before all of them. Zero if there are none.
+func PriceOn(prices []Price, d date.Date) Price {
+	if len(prices) == 0 {
+		return Price{}
+	}
+	p := prices[0]
+	for _, q := range prices[1:] {
+		if q.From <= d {
+			p = q
+		}
+	}
+	return p
+}
+
+// AmountOn is what one period falling on day d costs.
+func (r Recurring) AmountOn(d date.Date) money.Cents {
+	p := PriceOn(r.Prices, d)
+	if p.Reduced != nil && memberOn(r.Reduced, d) {
+		return *p.Reduced
+	}
+	return p.Amount
 }
 
 // Periods lists the days this charge falls on, up to and including upTo.
@@ -88,19 +128,19 @@ type Charge struct {
 
 // PlanCharges returns the charges that are due by upTo and not yet posted.
 // A period is only charged if the member was a member on its day, so a
-// pause stops every recurring charge and a return starts them again.
+// pause stops every recurring charge and a return starts them again. Each
+// costs what its plan cost on its day; a period that costs nothing is not
+// posted.
 func PlanCharges(intervals []Interval, recurring []Recurring, upTo date.Date, alreadyCharged map[Key]bool) []Charge {
 	var planned []Charge
 	for _, r := range recurring {
-		if r.Amount == 0 {
-			continue
-		}
 		for _, p := range r.Periods(upTo) {
 			key := Key{RecurringID: r.ID, Period: p}
-			if alreadyCharged[key] || !memberOn(intervals, p) {
+			amount := r.AmountOn(p)
+			if amount == 0 || alreadyCharged[key] || !memberOn(intervals, p) {
 				continue
 			}
-			planned = append(planned, Charge{Key: key, Amount: -abs(r.Amount)})
+			planned = append(planned, Charge{Key: key, Amount: -abs(amount)})
 		}
 	}
 	return planned
@@ -124,7 +164,7 @@ func MonthlyFee(recurring []Recurring, d date.Date) money.Cents {
 	var next date.Date
 	for _, r := range recurring {
 		if r.InForce(d) {
-			total += r.Amount / money.Cents(max(r.EveryMonths, 1))
+			total += r.AmountOn(d) / money.Cents(max(r.EveryMonths, 1))
 		}
 		if r.StartsOn > d && (next == "" || r.StartsOn < next) {
 			next = r.StartsOn

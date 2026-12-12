@@ -110,14 +110,10 @@ func membersPage(w http.ResponseWriter, r *http.Request) {
 		serverError(w, r, err)
 		return
 	}
-	recurring, err := l.Q.AllRecurringCharges(ctx)
+	recurring, err := labdb.RecurringByMember(ctx, l.Q)
 	if err != nil {
 		serverError(w, r, err)
 		return
-	}
-	charges := map[int64][]labdb.RecurringCharge{}
-	for _, c := range recurring {
-		charges[c.MemberID] = append(charges[c.MemberID], c)
 	}
 	status, err := labdb.StatusByMember(ctx, l.Q)
 	if err != nil {
@@ -141,7 +137,7 @@ func membersPage(w http.ResponseWriter, r *http.Request) {
 			serverError(w, r, err)
 			return
 		}
-		rec := labdb.Recurring(charges[row.ID])
+		rec := recurring[row.ID]
 		fee := membership.MonthlyFee(rec, today)
 		money := acc.Summarise(rec, today, s == membership.Active)
 		out[i] = views.MemberRow{
@@ -259,11 +255,17 @@ func showMember(w http.ResponseWriter, r *http.Request, id int64, page, do, prob
 		serverError(w, r, err)
 		return
 	}
-	charges, err := l.Q.RecurringChargesOfMember(ctx, id)
+	subs, recurring, err := labdb.RecurringOfMember(ctx, l.Q, id)
 	if err != nil {
 		serverError(w, r, err)
 		return
 	}
+	rates, err := l.Q.ReducedRatesOfMember(ctx, id)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	today := l.Today()
 
 	view := views.MemberView{
 		ID:            id,
@@ -274,7 +276,22 @@ func showMember(w http.ResponseWriter, r *http.Request, id int64, page, do, prob
 		OldReferences: oldRefs,
 		Status:        membership.StatusOf(intervals),
 		JoinedOn:      m.JoinedOn,
-		Fee:           membership.MonthlyFee(labdb.Recurring(charges), l.Today()),
+		Fee:           membership.MonthlyFee(recurring, today),
+	}
+	for i, s := range subs {
+		on := max(today, s.StartsOn)
+		price := recurring[i].AmountOn(on)
+		view.Subscriptions = append(view.Subscriptions, views.SubscriptionLine{
+			ID: s.ID, PlanID: s.PlanID, Plan: s.Name, Group: s.ExclusiveGroup.String, Amount: price, EveryMonths: s.EveryMonths,
+			Reduced:  labdb.OnReducedRate(rates, on) && price != membership.PriceOn(recurring[i].Prices, on).Amount,
+			StartsOn: s.StartsOn, EndsOn: s.EndsOn, Note: s.Note.String, Over: s.EndsOn != nil && *s.EndsOn < today,
+		})
+	}
+	for _, r := range rates {
+		view.ReducedRates = append(view.ReducedRates, views.ReducedRateLine{
+			ID: r.ID, StartedOn: r.StartedOn, EndedOn: r.EndedOn, Reason: r.Reason.String,
+			Over: r.EndedOn != nil && *r.EndedOn < today,
+		})
 	}
 	isBoard := false
 	if v := auth.FromContext(ctx); v != nil && v.Board {
@@ -282,7 +299,7 @@ func showMember(w http.ResponseWriter, r *http.Request, id int64, page, do, prob
 	}
 	view.Ledger = statementLines(ctx, account, isBoard)
 	view.Balance, view.Charged, view.Paid = account.Balance, account.Charged, account.Paid
-	view.Money = summaryOf(account.Summarise(labdb.Recurring(charges), l.Today(), view.Status == membership.Active))
+	view.Money = summaryOf(account.Summarise(recurring, today, view.Status == membership.Active))
 	for _, inv := range account.Invoices {
 		view.Invoices = append(view.Invoices, views.InvoiceLine{
 			ID: inv.ID, IssuedOn: inv.IssuedOn, DueOn: inv.DueOn, Reference: inv.Reference.String,

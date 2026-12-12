@@ -39,8 +39,16 @@ func taskTitle(ctx context.Context, do string) string {
 		return t.TaskWriteOffInvoice
 	case DoStatus:
 		return t.ChangeStatus
-	case DoFee:
-		return t.ChangeFee
+	case DoSubscribe:
+		return i18n.P(ctx).AddPlan
+	case DoSwitch:
+		return i18n.P(ctx).SwitchPlan
+	case DoEndPlan:
+		return i18n.P(ctx).EndPlan
+	case DoReduced:
+		return i18n.P(ctx).ReducedRate
+	case DoEndReduced:
+		return i18n.P(ctx).EndReducedRate
 	case DoDetails:
 		return t.EditDetails
 	case DoCredential:

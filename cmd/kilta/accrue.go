@@ -15,7 +15,7 @@ import (
 	"github.com/HacklabJKL/kilta/internal/lab"
 )
 
-// accrue posts a lab's missing recurring charges, like membership's
+// accrue posts a lab's missing subscription charges, like membership's
 // `npm run accrue`:
 //
 //	kilta accrue jyvaskyla              post everything due up to today

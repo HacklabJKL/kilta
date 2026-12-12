@@ -188,7 +188,7 @@ type Summary struct {
 	// The last month the fees are paid for, counting credit that will pay
 	// the next ones; empty if no fee was ever charged or paid ahead.
 	PaidThrough date.Period
-	// The next day a recurring charge falls on, and what falls due then;
+	// The next day a subscription is charged on, and what falls due then;
 	// empty when nothing more will be charged.
 	NextFee       date.Date
 	NextFeeAmount money.Cents
@@ -197,7 +197,7 @@ type Summary struct {
 }
 
 // Summarise works out a member's Summary on day today from their account
-// and recurring charges. charging says whether their charges are being
+// and subscriptions. charging says whether their charges are being
 // posted at all: not for an applicant, a paused or a former member.
 func (a MemberAccount) Summarise(recurring []membership.Recurring, today date.Date, charging bool) Summary {
 	s := Summary{Balance: a.Balance}
@@ -227,7 +227,7 @@ func (a MemberAccount) Summarise(recurring []membership.Recurring, today date.Da
 			}
 			continue
 		}
-		if end := date.AddMonths(p, max(every[l.RecurringChargeID.Int64], 1)-1); end > s.PaidThrough {
+		if end := date.AddMonths(p, max(every[l.SubscriptionID.Int64], 1)-1); end > s.PaidThrough {
 			s.PaidThrough = end
 		}
 	}
@@ -241,16 +241,14 @@ func (a MemberAccount) Summarise(recurring []membership.Recurring, today date.Da
 	if charging {
 		tomorrow := date.DaysAfter(today, 1)
 		for _, r := range recurring {
-			if r.Amount == 0 {
-				continue
-			}
 			d, ok := r.NextOnOrAfter(tomorrow)
+			amount := r.AmountOn(d)
 			switch {
-			case !ok:
+			case !ok || amount == 0:
 			case s.NextFee == "" || d < s.NextFee:
-				s.NextFee, s.NextFeeAmount = d, r.Amount
+				s.NextFee, s.NextFeeAmount = d, amount
 			case d == s.NextFee:
-				s.NextFeeAmount += r.Amount
+				s.NextFeeAmount += amount
 			}
 		}
 		s.NextFeeCovered = s.NextFee != "" && a.Allocated.Unused >= s.NextFeeAmount

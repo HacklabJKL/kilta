@@ -186,6 +186,7 @@ templ navigation(v *auth.Viewer) {
 			<ul>
 				if v.Board {
 					@navLink("/", i18n.T(ctx).Members)
+					@navLink("/plans", i18n.P(ctx).Plans)
 					@navLink("/finance", i18n.F(ctx).Finance)
 					@navLink("/import", i18n.B(ctx).Import)
 					@navLink("/api/docs", i18n.T(ctx).APIDocs)

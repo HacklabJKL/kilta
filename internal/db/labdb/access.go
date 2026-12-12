@@ -93,9 +93,9 @@ type NewCredential struct {
 // active or not; one the member had before and lost, or sent in and is
 // waiting for approval, is made active.
 //
-// A credential grants nothing by itself. door.unlock is a privilege the
-// board grants members one by one (GrantCapability), so a member with a key
-// but without it cannot get in.
+// A credential grants nothing by itself. door.unlock comes with a plan that
+// includes it, or is granted by hand (GrantCapability), so a member with a
+// key but neither cannot get in.
 func AddCredential(ctx context.Context, db *sql.DB, memberID int64, c NewCredential, ch Change) error {
 	return addOrRequestCredential(ctx, db, memberID, c, ch, false)
 }
@@ -338,15 +338,52 @@ func CheckAccess(ctx context.Context, q *Queries, kind, value, capability string
 	if err != nil {
 		return access.Decision{}, err
 	}
-	rows, err := q.CapabilitiesOfMember(ctx, held.MemberID)
+	rows, err := MemberGrants(ctx, q, held.MemberID)
 	if err != nil {
 		return access.Decision{}, err
 	}
 	grants := make([]access.Grant, len(rows))
 	for i, g := range rows {
-		grants[i] = grant(g)
+		grants[i] = g.Grant
 	}
 	return access.Check(&access.Holder{MemberID: held.MemberID, Intervals: intervals, Grants: grants}, capability, d), nil
+}
+
+// MemberGrant is a capability a member holds: granted by hand (ID is the
+// grant's), or with a plan they subscribe to (Plan names it, ID is zero),
+// for as long as the subscription runs.
+type MemberGrant struct {
+	access.Grant
+	ID   int64
+	Plan string
+}
+
+// MemberGrants is every capability a member holds or has held, by hand and
+// through their plans: grants by hand first.
+func MemberGrants(ctx context.Context, q *Queries, memberID int64) ([]MemberGrant, error) {
+	rows, err := q.CapabilitiesOfMember(ctx, memberID)
+	if err != nil {
+		return nil, err
+	}
+	plans, err := q.PlanGrantsOfMember(ctx, memberID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]MemberGrant, 0, len(rows)+len(plans))
+	for _, g := range rows {
+		out = append(out, MemberGrant{Grant: grant(g), ID: g.ID})
+	}
+	for _, p := range plans {
+		var until *date.Date
+		if p.EndsOn != nil {
+			until = ptr(date.DaysAfter(*p.EndsOn, 1))
+		}
+		out = append(out, MemberGrant{
+			Grant: access.Grant{Capability: p.Capability, GrantedOn: p.StartsOn, RevokedOn: until},
+			Plan:  p.PlanName,
+		})
+	}
+	return out, nil
 }
 
 func grant(g MemberCapability) access.Grant {

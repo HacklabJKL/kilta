@@ -10,7 +10,6 @@ import (
 	"database/sql"
 
 	"github.com/HacklabJKL/kilta/internal/date"
-	"github.com/HacklabJKL/kilta/internal/money"
 )
 
 const accountByCode = `-- name: AccountByCode :one
@@ -31,39 +30,27 @@ func (q *Queries) AccountByCode(ctx context.Context, code string) (Account, erro
 	return i, err
 }
 
-const changeRecurringCharge = `-- name: ChangeRecurringCharge :exec
-UPDATE recurring_charge SET amount_cents = ?, every_months = ?, note = ? WHERE id = ?
+const deleteSubscription = `-- name: DeleteSubscription :exec
+DELETE FROM subscription WHERE id = ?
 `
 
-type ChangeRecurringChargeParams struct {
-	AmountCents money.Cents
-	EveryMonths int64
-	Note        sql.NullString
-	ID          int64
-}
-
-// Only for a charge that has posted nothing yet: posted charges never change.
-func (q *Queries) ChangeRecurringCharge(ctx context.Context, arg ChangeRecurringChargeParams) error {
-	_, err := q.db.ExecContext(ctx, changeRecurringCharge,
-		arg.AmountCents,
-		arg.EveryMonths,
-		arg.Note,
-		arg.ID,
-	)
+// Only one nothing was posted for: journal_entry refuses the rest.
+func (q *Queries) DeleteSubscription(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, deleteSubscription, id)
 	return err
 }
 
-const endRecurringCharge = `-- name: EndRecurringCharge :exec
-UPDATE recurring_charge SET ends_on = ? WHERE id = ?
+const endSubscription = `-- name: EndSubscription :exec
+UPDATE subscription SET ends_on = ? WHERE id = ?
 `
 
-type EndRecurringChargeParams struct {
+type EndSubscriptionParams struct {
 	EndsOn *date.Date
 	ID     int64
 }
 
-func (q *Queries) EndRecurringCharge(ctx context.Context, arg EndRecurringChargeParams) error {
-	_, err := q.db.ExecContext(ctx, endRecurringCharge, arg.EndsOn, arg.ID)
+func (q *Queries) EndSubscription(ctx context.Context, arg EndSubscriptionParams) error {
+	_, err := q.db.ExecContext(ctx, endSubscription, arg.EndsOn, arg.ID)
 	return err
 }
 
@@ -105,12 +92,12 @@ func (q *Queries) GetInvoice(ctx context.Context, id int64) (Invoice, error) {
 
 const lastChargedPeriod = `-- name: LastChargedPeriod :one
 SELECT CAST(MAX(period) AS DATE_TEXT) AS period FROM journal_entry
-WHERE recurring_charge_id = CAST(?1 AS INTEGER)
+WHERE subscription_id = CAST(?1 AS INTEGER)
 `
 
-// The latest period of a recurring charge that has been posted, or NULL.
-func (q *Queries) LastChargedPeriod(ctx context.Context, recurringChargeID int64) (*date.Date, error) {
-	row := q.db.QueryRowContext(ctx, lastChargedPeriod, recurringChargeID)
+// The latest period of a subscription that has been posted, or NULL.
+func (q *Queries) LastChargedPeriod(ctx context.Context, subscriptionID int64) (*date.Date, error) {
+	row := q.db.QueryRowContext(ctx, lastChargedPeriod, subscriptionID)
 	var period *date.Date
 	err := row.Scan(&period)
 	return period, err

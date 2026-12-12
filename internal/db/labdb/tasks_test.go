@@ -15,7 +15,7 @@ import (
 func owing(t *testing.T, conn *sql.DB) int64 {
 	t.Helper()
 	ctx := context.Background()
-	id, err := labdb.AddMember(ctx, conn, jyvaskyla("2025-12-15", 20))
+	id, err := labdb.AddMember(ctx, conn, jyvaskyla(t, conn, "2025-12-15", 20))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,8 +283,8 @@ func TestAPaymentOnTheWrongMemberMoves(t *testing.T) {
 func TestTakingBackAPaymentReopensTheInvoiceItPaid(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
-	a, _ := labdb.AddMember(ctx, conn, jyvaskyla("2026-01-15", 0))
-	b, _ := labdb.AddMember(ctx, conn, jyvaskyla("2026-01-15", 0))
+	a, _ := labdb.AddMember(ctx, conn, jyvaskyla(t, conn, "2026-01-15", 0))
+	b, _ := labdb.AddMember(ctx, conn, jyvaskyla(t, conn, "2026-01-15", 0))
 	inv, err := labdb.CreateInvoice(ctx, conn, labdb.NewInvoice{
 		MemberID: a, IssuedOn: "2026-02-01", DueOn: "2026-02-15",
 		Items: []labdb.InvoiceItem{{Description: "Arduino class", Amount: money.Euros(30)}},
@@ -327,7 +327,7 @@ func TestTakingBackAPaymentReopensTheInvoiceItPaid(t *testing.T) {
 func TestWhatIsOpenOnAnInvoiceCanBeWrittenOff(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
-	id, _ := labdb.AddMember(ctx, conn, jyvaskyla("2026-01-15", 20))
+	id, _ := labdb.AddMember(ctx, conn, jyvaskyla(t, conn, "2026-01-15", 20))
 	inv, err := labdb.CreateInvoice(ctx, conn, labdb.NewInvoice{
 		MemberID: id, IssuedOn: "2026-02-01", DueOn: "2026-02-15",
 		Items: []labdb.InvoiceItem{{Description: "Arduino class", Amount: money.Euros(30)}},
@@ -365,7 +365,7 @@ func TestWhatIsOpenOnAnInvoiceCanBeWrittenOff(t *testing.T) {
 func TestAMatchRecordsWhichPaymentItTookFromSuspense(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
-	id, _ := labdb.AddMember(ctx, conn, jyvaskyla("2026-01-15", 20))
+	id, _ := labdb.AddMember(ctx, conn, jyvaskyla(t, conn, "2026-01-15", 20))
 	res := pay(t, conn, labdb.Payment{Amount: money.Euros(20), Reference: "nonsense"})
 	var match int64
 	if err := tx(t, conn, func(q *labdb.Queries) (err error) {
@@ -394,8 +394,7 @@ func TestTheSummarySaysSinceWhenAndWhatIsNext(t *testing.T) {
 	ctx := context.Background()
 	conn := open(t)
 	id := owing(t, conn)
-	charges, _ := labdb.New(conn).RecurringChargesOfMember(ctx, id)
-	rec := labdb.Recurring(charges)
+	_, rec, _ := labdb.RecurringOfMember(ctx, labdb.New(conn), id)
 
 	s := account(t, conn, id).Summarise(rec, "2026-04-10", true)
 	if s.Balance != money.Euros(-80) || s.UnpaidSince != "2026-01-01" || s.PaidThrough != "" ||

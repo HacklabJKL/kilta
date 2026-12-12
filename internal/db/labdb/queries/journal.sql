@@ -2,7 +2,7 @@
 -- No row comes back when the entry already exists: a period already charged,
 -- or a transaction already imported. Both are normal on a re-run.
 INSERT INTO journal_entry
-  (entry_date, description, recurring_charge_id, period, source, source_id,
+  (entry_date, description, subscription_id, period, source, source_id,
    reference, counterparty, message, reverses_id, relates_to_id, created_by)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT DO NOTHING
@@ -19,9 +19,9 @@ SELECT * FROM journal_entry WHERE id = ?;
 SELECT * FROM journal_line WHERE entry_id = ? ORDER BY id;
 
 -- name: ChargedPeriods :many
-SELECT e.recurring_charge_id, e.period
-FROM journal_entry e JOIN recurring_charge r ON r.id = e.recurring_charge_id
-WHERE r.member_id = ?;
+SELECT e.subscription_id, e.period
+FROM journal_entry e JOIN subscription s ON s.id = e.subscription_id
+WHERE s.member_id = ?;
 
 -- name: StatementOfMember :many
 -- A member's lines on the receivables account, oldest first, with what each
@@ -30,8 +30,8 @@ WHERE r.member_id = ?;
 -- 'credit_losses' for a write-off; empty when that account has no role, or
 -- when the other side is another member's receivable, whose member is then
 -- other_member_id).
-SELECT e.id AS entry_id, e.entry_date, e.description, e.recurring_charge_id, e.period,
-       e.reverses_id, e.relates_to_id, r.name AS charge_name, r.every_months,
+SELECT e.id AS entry_id, e.entry_date, e.description, e.subscription_id, e.period,
+       e.reverses_id, e.relates_to_id, s.name AS charge_name, s.every_months,
        l.debit_cents, l.credit_cents, l.invoice_id, l.description AS line_description,
        CAST(COALESCE((SELECT o.role FROM journal_line ol JOIN account o ON o.id = ol.account_id
                       WHERE ol.entry_id = e.id AND ol.member_id IS NULL
@@ -42,7 +42,7 @@ SELECT e.id AS entry_id, e.entry_date, e.description, e.recurring_charge_id, e.p
 FROM journal_line l
 JOIN journal_entry e ON e.id = l.entry_id
 JOIN account a ON a.id = l.account_id AND a.role = 'receivables'
-LEFT JOIN recurring_charge r ON r.id = e.recurring_charge_id
+LEFT JOIN subscription_detail s ON s.id = e.subscription_id
 WHERE l.member_id = CAST(@member_id AS INTEGER)
 ORDER BY e.entry_date, e.id, l.id;
 

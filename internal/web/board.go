@@ -18,7 +18,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/HacklabJKL/kilta/internal/api"
 	"github.com/HacklabJKL/kilta/internal/auth"
 	"github.com/HacklabJKL/kilta/internal/date"
 	"github.com/HacklabJKL/kilta/internal/db/labdb"
@@ -35,8 +34,13 @@ func registerBoard(mux *http.ServeMux) {
 	mux.HandleFunc("POST /members", board(createMember))
 	mux.HandleFunc("POST /members/{id}/details", board(memberForm(views.DoDetails, updateDetails)))
 	mux.HandleFunc("POST /members/{id}/status", board(memberForm(views.DoStatus, changeStatus)))
-	mux.HandleFunc("POST /members/{id}/fee", board(memberForm(views.DoFee, changeFee)))
+	mux.HandleFunc("POST /members/{id}/subscribe", board(memberForm(views.DoSubscribe, subscribe)))
+	mux.HandleFunc("POST /members/{id}/switch", board(memberForm(views.DoSwitch, switchPlan)))
+	mux.HandleFunc("POST /members/{id}/endplan", board(memberForm(views.DoEndPlan, endPlan)))
+	mux.HandleFunc("POST /members/{id}/reduced", board(memberForm(views.DoReduced, reducedRate)))
+	mux.HandleFunc("POST /members/{id}/endreduced", board(memberForm(views.DoEndReduced, endReducedRate)))
 	registerMoney(mux)
+	registerPlans(mux)
 }
 
 // board lets only the board through. Someone signed out is sent to sign in;
@@ -116,7 +120,44 @@ func (f *form) int(name string) int64 {
 // ------------------------------------------------------------ new member
 
 func newMemberPage(w http.ResponseWriter, r *http.Request) {
-	render(w, r, views.NewMemberPage(views.NewMemberForm{Status: string(membership.Active)}, ""))
+	ctx := r.Context()
+	plans, err := planOptions(ctx, lab.FromContext(ctx), 0)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	// The first plan in a group is the likeliest: the membership.
+	for i := range plans {
+		if plans[i].Selected {
+			break
+		}
+		if i == len(plans)-1 {
+			plans[0].Selected = true
+		}
+	}
+	render(w, r, views.NewMemberPage(views.NewMemberForm{Status: string(membership.Active), Plans: plans}, ""))
+}
+
+// planOptions are the plans taking subscribers, as choices; selected is
+// marked, or none if zero. Plans in a group come first, so the first is
+// usually the membership.
+func planOptions(ctx context.Context, l *lab.Lab, selected int64) ([]views.Option, error) {
+	plans, err := labdb.Plans(ctx, l.Q, l.Today())
+	if err != nil {
+		return nil, err
+	}
+	var out []views.Option
+	for _, p := range plans {
+		if p.Archived == 1 {
+			continue
+		}
+		now := p.PriceOn(l.Today())
+		out = append(out, views.Option{
+			Value: p.ID, Selected: p.ID == selected,
+			Label: p.Name + " · " + i18n.Money(ctx, now.Amount) + " " + i18n.T(ctx).Every(p.EveryMonths),
+		})
+	}
+	return out, nil
 }
 
 func createMember(w http.ResponseWriter, r *http.Request) {
@@ -127,7 +168,7 @@ func createMember(w http.ResponseWriter, r *http.Request) {
 		FirstNames: f.text("firstNames"), LastName: f.text("lastName"), Nick: f.text("nick"),
 		Email: f.text("email"), Phone: f.text("phone"), Language: f.text("language"),
 		Municipality: f.text("municipality"), BirthYear: f.text("birthYear"), Notes: f.text("notes"),
-		Status: f.text("status"), JoinedOn: f.text("joinedOn"), Fee: f.text("fee"), FeeStartsOn: f.text("feeStartsOn"),
+		Status: f.text("status"), JoinedOn: f.text("joinedOn"), Plan: f.text("plan"), PlanStartsOn: f.text("planStartsOn"),
 	}
 	m := labdb.NewMember{
 		FirstNames: in.FirstNames, LastName: in.LastName, Nick: in.Nick, Email: in.Email, Phone: in.Phone,
@@ -138,14 +179,17 @@ func createMember(w http.ResponseWriter, r *http.Request) {
 		joined := f.date("joinedOn", l.Today())
 		m.JoinedOn, feeFrom = &joined, joined
 	}
-	if fee := f.money("fee"); fee != 0 {
-		if fee < 0 {
-			f.fail(i18n.T(ctx).BadAmount(in.Fee))
-		}
-		m.Charges = []labdb.NewRecurringCharge{{
-			Name: api.FeeName(l), Amount: fee, StartsOn: f.date("feeStartsOn", date.NextPeriod(feeFrom)),
+	if plan := f.int("plan"); plan != 0 {
+		m.Subscriptions = []labdb.NewSubscription{{
+			PlanID: plan, StartsOn: f.date("planStartsOn", date.NextPeriod(feeFrom)),
 		}}
 	}
+	plans, err := planOptions(ctx, l, f.int("plan"))
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	in.Plans = plans
 	if m.FirstNames == "" && m.LastName == "" {
 		f.fail(i18n.T(ctx).NameRequired)
 	}
@@ -231,6 +275,8 @@ func explain(ctx context.Context, err error) (string, bool) {
 	case errors.As(err, &invalid):
 		// labdb explains in English; pages are translated, its reasons not yet.
 		return i18n.T(ctx).NotSaved(invalid.Reason), true
+	case errors.Is(err, labdb.ErrConflict):
+		return i18n.T(ctx).NotSaved(strings.TrimPrefix(err.Error(), labdb.ErrConflict.Error()+": ")), true
 	}
 	return "", false
 }
@@ -285,23 +331,85 @@ func changeStatus(ctx context.Context, f *form, l *lab.Lab, id int64, actor stri
 		})
 }
 
-func changeFee(ctx context.Context, f *form, l *lab.Lab, id int64, actor string) error {
-	fc := labdb.FeeChange{
-		RecurringChargeID: f.int("charge"), Amount: f.money("amount"), From: f.date("from", l.Today()),
-		Note: f.text("note"), DefaultName: api.FeeName(l),
+func subscribe(ctx context.Context, f *form, l *lab.Lab, id int64, actor string) error {
+	s := labdb.NewSubscription{
+		PlanID: f.int("plan"), StartsOn: f.date("startsOn", membership.FirstOfMonthOnOrAfter(l.Today())), Note: f.text("note"),
 	}
-	if fc.Amount < 0 {
-		f.fail(i18n.T(ctx).BadAmount(f.text("amount")))
+	detail := map[string]any{"planId": s.PlanID, "startsOn": s.StartsOn}
+	if s.Note != "" {
+		detail["note"] = s.Note
 	}
-	detail := map[string]any{"amountCents": fc.Amount, "effectiveFrom": fc.From}
-	return change(ctx, f, l, id, labdb.Change{Actor: actor, Action: "fee", Detail: detail, IfVersion: f.int("version")},
+	return change(ctx, f, l, id, labdb.Change{Actor: actor, Action: "subscribe", Detail: detail, IfVersion: f.int("version")},
 		func(q *labdb.Queries) (bool, error) {
-			res, err := labdb.SetFee(ctx, q, id, fc)
-			detail["recurringChargeId"], detail["startsOn"] = res.RecurringChargeID, res.StartsOn
-			if res.EndedID != 0 {
-				detail["ended"] = res.EndedID
+			sid, err := labdb.Subscribe(ctx, q, id, s)
+			detail["subscriptionId"] = sid
+			return err == nil, err
+		})
+}
+
+func switchPlan(ctx context.Context, f *form, l *lab.Lab, id int64, actor string) error {
+	sub, to, from := f.int("subscription"), f.int("plan"), f.date("from", l.Today())
+	detail := map[string]any{"subscriptionId": sub, "planId": to, "effectiveFrom": from}
+	return change(ctx, f, l, id, labdb.Change{Actor: actor, Action: "switch_plan", Detail: detail, IfVersion: f.int("version")},
+		func(q *labdb.Queries) (bool, error) {
+			res, err := labdb.SwitchPlan(ctx, q, id, sub, to, from, "")
+			detail["newSubscriptionId"], detail["startsOn"] = res.SubscriptionID, res.StartsOn
+			return res.Changed, err
+		})
+}
+
+func endPlan(ctx context.Context, f *form, l *lab.Lab, id int64, actor string) error {
+	sub := f.int("subscription")
+	var on *date.Date
+	if f.text("on") != "" {
+		d := f.date("on", l.Today())
+		on = &d
+	}
+	detail := map[string]any{"subscriptionId": sub}
+	return change(ctx, f, l, id, labdb.Change{Actor: actor, Action: "end_subscription", Detail: detail, IfVersion: f.int("version")},
+		func(q *labdb.Queries) (bool, error) {
+			res, err := labdb.EndSubscription(ctx, q, id, sub, on, l.Today())
+			if res.Removed {
+				detail["removed"] = true
+			} else {
+				detail["endsOn"] = res.EndsOn
 			}
 			return res.Changed, err
+		})
+}
+
+func reducedRate(ctx context.Context, f *form, l *lab.Lab, id int64, actor string) error {
+	from, reason := f.date("from", l.Today()), f.text("reason")
+	var until *date.Date
+	if f.text("until") != "" {
+		d := f.date("until", l.Today())
+		until = &d
+	}
+	detail := map[string]any{"from": from}
+	if until != nil {
+		detail["until"] = *until
+	}
+	if reason != "" {
+		detail["reason"] = reason
+	}
+	return change(ctx, f, l, id, labdb.Change{Actor: actor, Action: "reduced_rate", Detail: detail, IfVersion: f.int("version")},
+		func(q *labdb.Queries) (bool, error) {
+			rid, err := labdb.SetReducedRate(ctx, q, id, from, until, reason)
+			detail["reducedRateId"] = rid
+			return err == nil, err
+		})
+}
+
+func endReducedRate(ctx context.Context, f *form, l *lab.Lab, id int64, actor string) error {
+	rate, on := f.int("rate"), f.date("on", l.Today())
+	detail := map[string]any{"reducedRateId": rate, "on": on}
+	return change(ctx, f, l, id, labdb.Change{Actor: actor, Action: "end_reduced_rate", Detail: detail, IfVersion: f.int("version")},
+		func(q *labdb.Queries) (bool, error) {
+			removed, err := labdb.EndReducedRate(ctx, q, id, rate, on)
+			if removed {
+				detail["removed"] = true
+			}
+			return err == nil, err
 		})
 }
 
@@ -386,16 +494,18 @@ func boardView(ctx context.Context, l *lab.Lab, m labdb.Member, status membershi
 		b.Details.JoinedOn = string(*m.JoinedOn)
 	}
 
-	charges, err := l.Q.RecurringChargesOfMember(ctx, m.ID)
+	var err error
+	if b.Plans, err = planOptions(ctx, l, 0); err != nil {
+		return nil, err
+	}
+	b.StartDefault = membership.FirstOfMonthOnOrAfter(l.Today())
+	plans, err := l.Q.ListPlans(ctx, l.Today())
 	if err != nil {
 		return nil, err
 	}
-	for _, c := range charges {
-		if c.EndsOn == nil || *c.EndsOn >= l.Today() {
-			b.Charges = append(b.Charges, views.Option{
-				Value: c.ID, Label: c.Name + " · " + i18n.Money(ctx, c.AmountCents) + " · " + i18n.T(ctx).Every(c.EveryMonths),
-			})
-		}
+	b.PlanGroups = map[int64]string{}
+	for _, p := range plans {
+		b.PlanGroups[p.ID] = p.ExclusiveGroup.String
 	}
 
 	accounts, err := l.Q.ListAccounts(ctx)

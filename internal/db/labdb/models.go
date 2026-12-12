@@ -92,20 +92,20 @@ type Invoice struct {
 }
 
 type JournalEntry struct {
-	ID                int64
-	EntryDate         date.Date
-	Description       string
-	RecurringChargeID sql.NullInt64
-	Period            *date.Date
-	Source            sql.NullString
-	SourceID          sql.NullString
-	Reference         sql.NullString
-	Counterparty      sql.NullString
-	Message           sql.NullString
-	ReversesID        sql.NullInt64
-	CreatedBy         sql.NullString
-	CreatedAt         timestamp.Time
-	RelatesToID       sql.NullInt64
+	ID             int64
+	EntryDate      date.Date
+	Description    string
+	SubscriptionID sql.NullInt64
+	Period         *date.Date
+	Source         sql.NullString
+	SourceID       sql.NullString
+	Reference      sql.NullString
+	Counterparty   sql.NullString
+	Message        sql.NullString
+	ReversesID     sql.NullInt64
+	CreatedBy      sql.NullString
+	CreatedAt      timestamp.Time
+	RelatesToID    sql.NullInt64
 }
 
 type JournalLine struct {
@@ -186,15 +186,65 @@ type PaymentAlias struct {
 	Note     sql.NullString
 }
 
-type RecurringCharge struct {
+type Plan struct {
 	ID              int64
-	MemberID        int64
 	Name            string
-	AmountCents     money.Cents
 	EveryMonths     int64
-	StartsOn        date.Date
-	EndsOn          *date.Date
 	IncomeAccountID int64
 	Invoiced        int64
+	ExclusiveGroup  sql.NullString
+	Archived        int64
+}
+
+type PlanCapability struct {
+	PlanID     int64
+	Capability string
+}
+
+type PlanChange struct {
+	ID        int64
+	ChangedAt timestamp.Time
+	Actor     string
+	PlanID    int64
+	Action    string
+	Detail    sql.NullString
+}
+
+type PlanPrice struct {
+	ID                 int64
+	PlanID             int64
+	EffectiveFrom      date.Date
+	AmountCents        money.Cents
+	ReducedAmountCents *money.Cents
+}
+
+type ReducedRate struct {
+	ID        int64
+	MemberID  int64
+	StartedOn date.Date
+	EndedOn   *date.Date
+	Reason    sql.NullString
+}
+
+type Subscription struct {
+	ID       int64
+	MemberID int64
+	PlanID   int64
+	StartsOn date.Date
+	EndsOn   *date.Date
+	Note     sql.NullString
+}
+
+type SubscriptionDetail struct {
+	ID              int64
+	MemberID        int64
+	PlanID          int64
+	StartsOn        date.Date
+	EndsOn          *date.Date
 	Note            sql.NullString
+	Name            string
+	EveryMonths     int64
+	IncomeAccountID int64
+	Invoiced        int64
+	ExclusiveGroup  sql.NullString
 }
