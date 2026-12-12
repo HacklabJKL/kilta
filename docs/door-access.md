@@ -93,9 +93,7 @@ kilta lab door-roles jyvaskyla "door"        # a client role is written client:r
 kilta lab door-roles jyvaskyla ""            # only the board may ask
 ```
 
-An account administrator can also change them on the Settings page. When
-deployed, `KILTA_DOOR_ROLES` sets them for a new lab only; after that the
-Settings page is where they change.
+An account administrator can also change them on the Settings page.
 
 ## The check
 

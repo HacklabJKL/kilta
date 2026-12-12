@@ -26,7 +26,7 @@ import (
 // or asked for, so it never appears in the shell's history or the process list.
 // The groups, roles and invitation lifespan change only when given, or when
 // the lab has no account administration yet: they are the lab's settings,
-// which can also be changed in Kilta, and a deploy must not undo that.
+// which can also be changed in Kilta, and running this again must not undo that.
 func setDirectory(ctx context.Context, labs *lab.Registry, args []string) error {
 	fs := flag.NewFlagSet("lab directory", flag.ExitOnError)
 	memberGroups := fs.String("member-groups", "/members", "group paths, comma-separated, that the board manages")

@@ -24,7 +24,7 @@ import (
 // KILTA_OIDC_CLIENT_SECRET, or asked for, so it never appears in the shell's
 // history or the process list. Scopes, board roles and API clients change
 // only when given: they are the lab's settings, which can also be changed in
-// Kilta, and running this again (as every deploy does) must not undo that.
+// Kilta, and running this again must not undo that.
 func setSignIn(ctx context.Context, labs *lab.Registry, args []string) error {
 	fs := flag.NewFlagSet("lab signin", flag.ExitOnError)
 	scopes := fs.String("scopes", "openid profile email roles", "scopes to ask for")

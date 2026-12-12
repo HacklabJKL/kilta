@@ -70,9 +70,8 @@ Posting the recurring charges that have fallen due is **accrual**. It never
 looks at when it last ran: it works out every period that should have been
 charged and posts the ones that are missing, so it can run any number of
 times. `kilta accrue [-dry] SLUG` runs it by hand, `POST /api/accrue` from a
-script, and `kilta serve -accrue` at start and then on each lab's new day. When
-deployed, set `KILTA_ACCRUE=1` to turn that on;
-it is off by default so that charging a lab's real members starts when someone
+script, and `kilta serve -accrue` at start and then on each lab's new day. It
+is off by default so that charging a lab's real members starts when someone
 decides it should.
 
 ### Changing members
@@ -195,11 +194,8 @@ Group paths are comma-separated, since a group's name may contain spaces; a
 group in both lists counts as a board group. The command checks that the
 client can sign in and reach the Admin API, and warns about groups the realm
 does not have. Without it, the pages say administration is not set up, and
-everything else works as before. When deployed, `deploy/start.sh` runs it from
-`KILTA_DIRECTORY_CLIENT_ID` and `KILTA_DIRECTORY_CLIENT_SECRET`, and the first
-time also from `KILTA_DIRECTORY_MEMBER_GROUPS`, `KILTA_DIRECTORY_BOARD_GROUPS`,
-`KILTA_DIRECTORY_ADMIN_ROLES` and `KILTA_DIRECTORY_INVITE_LIFESPAN`. After that
-the groups, roles and lifespan are changed on the Settings page.
+everything else works as before. After the first time, the groups, roles and
+lifespan are changed on the Settings page.
 
 What a lab asks its Keycloak administrators for:
 
@@ -274,13 +270,11 @@ what, and listed on the page.
   from themselves there; someone else has to.
 - **Whoever deploys Kilta**: the lab's addresses, its sign-in provider and
   clients, and their secrets, with `kilta lab add`, `lab signin` and
-  `lab directory`, or `deploy/start.sh`'s environment. The page shows them
-  but never a secret.
+  `lab directory`. The page shows them but never a secret.
 
-`deploy/start.sh` takes the roles, API clients and groups from the
-environment only when a lab is first set up; after that a deploy leaves them
-as they are, and `kilta lab signin` and `lab directory` change them only when
-given the flag for one.
+`kilta lab signin` and `lab directory` change the roles, API clients and
+groups only when given the flag for one, so running them again leaves what
+was changed on the page as it is.
 
 ### Bank statements
 
@@ -389,23 +383,32 @@ zone), never the server's.
 | `internal/api` | Huma operations |
 | `internal/web` | Page handlers, templ views and static files |
 | `internal/server` | Puts it all together |
-| `deploy/start.sh` | The container's entry point: restores the databases, applies lab settings from the environment, runs Kilta under Litestream |
-| `deploy/upcloud` | The production server and storage, in OpenTofu |
 
 ## Running it
 
-The image built from the `Dockerfile` keeps its databases in `/data`. It runs
-Kilta under Litestream, which restores any missing database from
-S3-compatible object storage at boot and streams every change back.
-`deploy/start.sh` describes this and the environment it reads. Run exactly
-one copy: two would overwrite each other's history in the bucket.
+Kilta is one binary and a directory of SQLite files; where and how it runs is
+kept outside this repository.
 
-Production runs on a small UpCloud server, described in OpenTofu under
-`deploy/upcloud`. Every push to `main` that passes CI is deployed by
-`.github/workflows/deploy.yml`, and changes to `deploy/upcloud` are applied
-by `.github/workflows/infra.yml`. [deploy/upcloud/README.md](deploy/upcloud/README.md)
-covers the first-time setup, where the configuration lives, and day-to-day
-work such as rolling back.
+```sh
+CGO_ENABLED=0 go build -trimpath -o kilta ./cmd/kilta
+```
+
+The generated code is committed, so the build needs neither sqlc nor templ.
+A host needs:
+
+- `kilta serve -addr 127.0.0.1:8080`, with `KILTA_DATA` set to the directory
+  for the databases and `KILTA_SESSION_SECRET` to at least 32 random
+  characters (`openssl rand -hex 32`). Add `-accrue` once a lab should be
+  charged.
+- A reverse proxy in front for HTTPS that passes the `Host` header on, since
+  that picks the lab. Kilta takes every request that is not to localhost to
+  have come over HTTPS.
+- Each lab set up once with `kilta lab add`, `lab signin` and
+  `lab directory`, run with the same `KILTA_DATA`.
+
+Run one server per data directory. To back up while it runs, copy each
+database with `sqlite3 FILE ".backup COPY"`: the databases are in WAL mode,
+so copying the files mid-write is not safe.
 
 ## Development
 
