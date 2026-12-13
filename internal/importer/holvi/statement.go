@@ -216,9 +216,10 @@ func underLabel(rows []xlsx.Row, label string) (string, bool) {
 	return "", false
 }
 
-// parseLongDate reads "2 Jan 2025".
+// parseLongDate reads "2 Jan 2025". Holvi shortens September to "Sept",
+// which Go's month names do not know.
 func parseLongDate(s string) (date.Date, bool) {
-	t, err := time.Parse("2 Jan 2006", strings.TrimSpace(s))
+	t, err := time.Parse("2 Jan 2006", strings.Replace(strings.TrimSpace(s), " Sept ", " Sep ", 1))
 	if err != nil {
 		return "", false
 	}

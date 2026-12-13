@@ -10,7 +10,7 @@ import (
 var statementRows = []holvitest.StatementRow{
 	{Booked: "2 Jan 2025", Amount: "20", Counterparty: "TESTI JÄSEN", Description: "Payment received from TESTI JÄSEN", Reference: "RF18 5390 0754 7034", FilingID: "F7C6296082907E42D49AC6793452C22A"},
 	{Booked: "3 Jan 2025", Value: "2 Jan 2025", Amount: "10", Counterparty: "TOINEN", Description: "Payment received from TOINEN", Message: "RF18539007547034", FilingID: "bb95e9a3a7d807f5dfa3c5ee08bba4d0"},
-	{Booked: "4 Jan 2025", Amount: "-18.83", Counterparty: "Holvi Payment Services", Description: "Payment sent to Holvi Payment Services", Reference: "RF136E51MXZ98N", FilingID: "eafe9a79f05c9a9b64bc4a201d66dbe2"},
+	{Booked: "1 Sept 2025", Value: "31 Aug 2025", Amount: "-18.83", Counterparty: "Holvi Payment Services", Description: "Payment sent to Holvi Payment Services", Reference: "RF136E51MXZ98N", FilingID: "eafe9a79f05c9a9b64bc4a201d66dbe2"},
 }
 
 func TestAStatementIsReadWithHolvisIDs(t *testing.T) {
@@ -37,7 +37,7 @@ func TestAStatementIsReadWithHolvisIDs(t *testing.T) {
 	if second.Reference != "RF18539007547034" || second.ValueDate == nil || *second.ValueDate != "2025-01-02" || second.BookedOn != "2025-01-03" {
 		t.Errorf("second %+v", second)
 	}
-	if third.Amount != -1883 {
+	if third.Amount != -1883 || third.BookedOn != "2025-09-01" || *third.ValueDate != "2025-08-31" {
 		t.Errorf("third %+v", third)
 	}
 }
