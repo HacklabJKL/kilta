@@ -282,15 +282,19 @@ type Outcome struct {
 	Paired        int    `json:"paired,omitempty"`
 	Recategorised int    `json:"recategorised"`
 	Payments      Counts `json:"payments"`
+	// Stored rows from before the day members are credited from that were
+	// linked to members' past payments (LinkPastPayments).
+	LinkedToPast int `json:"linkedToPast"`
 }
 
 // ImportStatement imports a statement in one transaction: new rows are
 // stored, rows another of the bank's files stored are paired with theirs,
 // stored rows take the bank's category as the statement has it now (if it
 // has categories), and money in on or after the day members are credited
-// from is posted, once. The first statement that names a Business ID, or an
-// IBAN, pins it, and proposed, when given and the lab has none, becomes the
-// day members are credited from. Importing the same statement, an
+// from is posted, once, and earlier rows are linked to the past payments
+// they are. The first statement that names a Business ID, or an IBAN, pins
+// it, and proposed, when given and the lab has none, becomes the day members
+// are credited from. Importing the same statement, an
 // overlapping one, an older one or another file of the same account is
 // always safe.
 func ImportStatement(ctx context.Context, db *sql.DB, name, format string, st bank.Statement, proposed *date.Date, by string, words Words) (Outcome, error) {
@@ -410,6 +414,9 @@ func ImportStatement(ctx context.Context, db *sql.DB, name, format string, st ba
 		if err := q.BankSetEntry(ctx, labdb.BankSetEntryParams{EntryID: sql.NullInt64{Int64: entry, Valid: entry != 0}, ID: rowID}); err != nil {
 			return out, err
 		}
+	}
+	if out.LinkedToPast, err = LinkPastPayments(ctx, q, 0); err != nil {
+		return out, err
 	}
 	if err := q.BankDeleteUnusedCategories(ctx); err != nil {
 		return out, err

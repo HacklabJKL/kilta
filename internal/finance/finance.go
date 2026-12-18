@@ -8,13 +8,14 @@
 // Bank data credits members: a payment carrying a member's reference is that
 // member's payment, through labdb's payment posting, as one of Kilta's own
 // would be. That makes one rule essential. An opening balance (an entry with
-// source RegistrySource) already counts every payment up to its day, so a
-// payment on or before it must never be credited again. So a lab may have a
-// day from which bank payments credit members (Setting.CreditFrom): it comes
-// after every opening balance, and once set it never moves. Nobody has to
-// choose it: the first import after an opening balance sets it to the day
-// after the latest one, and a lab with none credits every payment. Rows
-// before it are stored for the finance view and never posted.
+// source RegistrySource) already counts every payment up to its day, and a
+// past entry (past.go) is one, so a payment on or before them must never be
+// credited again. So a lab may have a day from which bank payments credit
+// members (Setting.CreditFrom): it comes after every opening balance and
+// past entry, and once set it never moves. Nobody has to choose it: the
+// first import after them sets it to the day after the latest one, and a lab
+// with none credits every payment. Rows before it are stored for the finance
+// view and never posted, though a past payment may be linked to one.
 package finance
 
 import (
@@ -68,8 +69,8 @@ const (
 	// The statement is for another account than the lab's. Text: the lab's
 	// IBAN.
 	OtherAccount IssueCode = "other-account"
-	// The day given is not after the latest opening balance. Date: that
-	// balance's day.
+	// The day given is not after the latest opening balance or past entry.
+	// Date: that entry's day.
 	CreditFromTooEarly IssueCode = "credit-from-too-early"
 	// The file itself has problems; they are listed with it. N.
 	FileProblems IssueCode = "file-problems"
@@ -93,9 +94,10 @@ type Issue struct {
 }
 
 // CheckCreditFrom refuses a day to credit members from that is not after
-// every opening balance. It returns the blocking issue, or nil.
+// every opening balance and past entry. It returns the blocking issue, or
+// nil.
 func CheckCreditFrom(ctx context.Context, q *labdb.Queries, from date.Date) (*Issue, error) {
-	last, err := q.BankLastRegistryEntry(ctx)
+	last, err := q.BankLastOpeningEntry(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -106,10 +108,10 @@ func CheckCreditFrom(ctx context.Context, q *labdb.Queries, from date.Date) (*Is
 }
 
 // AutoCreditFrom is the day members are credited from when nobody gave
-// one: the day after the latest opening balance, or nil, every payment, if
-// there are none.
+// one: the day after the latest opening balance or past entry, or nil, every
+// payment, if there are none.
 func AutoCreditFrom(ctx context.Context, q *labdb.Queries) (*date.Date, error) {
-	last, err := q.BankLastRegistryEntry(ctx)
+	last, err := q.BankLastOpeningEntry(ctx)
 	if err != nil || last == nil {
 		return nil, err
 	}
@@ -133,7 +135,7 @@ func SetCreditFrom(ctx context.Context, q *labdb.Queries, from date.Date, by str
 	if issue, err := CheckCreditFrom(ctx, q, from); err != nil {
 		return err
 	} else if issue != nil {
-		return fmt.Errorf("bank data cannot credit members from %s: an opening balance is dated %s", from, issue.Date)
+		return fmt.Errorf("bank data cannot credit members from %s: an opening balance or past entry is dated %s", from, issue.Date)
 	}
 	return q.BankSetCreditFrom(ctx, labdb.BankSetCreditFromParams{CreditFromDate: &from, SetBy: optional(by)})
 }

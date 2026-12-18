@@ -33,7 +33,8 @@ func registerBank(api huma.API) {
 			"says what importing it would do. With apply, it is imported in one transaction: new transactions " +
 			"are stored, stored ones take the bank's current category, and money in is posted to members, " +
 			"invoices or suspense by its reference, once, unless it comes before the lab's credit-from day " +
-			"(see creditFrom); a provider's " +
+			"(see creditFrom), in which case it is only stored, and linked to the member's past payment " +
+			"(POST /api/members/{id}/past-entries) of the same amount on the same day if there is one; a provider's " +
 			"payout settles what the provider owed. A provider's report credits members the gross of each " +
 			"payment, its commission being the lab's cost. Importing the " +
 			"same file or an overlapping one again is safe. " +
@@ -53,7 +54,7 @@ func registerBank(api huma.API) {
 type importStatementInput struct {
 	Name       string `query:"name" doc:"The file's name, for the import's record and messages." example:"Accounting_journal_2026.xlsx"`
 	Apply      bool   `query:"apply" doc:"Import it. Without, only say what importing it would do."`
-	CreditFrom string `query:"creditFrom" format:"date" doc:"The day from which bank payments credit members, when members' balances already count the payments before it. Set once, by the first import that gives it or that follows an opening balance (POST /api/members/{id}/opening-balance), which sets the day after the latest one; ignored once set. Without either, every payment credits."`
+	CreditFrom string `query:"creditFrom" format:"date" doc:"The day from which bank payments credit members, when members' balances already count the payments before it. Set once, by the first import that gives it or that follows an opening balance or past entry (POST /api/members/{id}/opening-balance, POST /api/members/{id}/past-entries), which sets the day after the latest one; ignored once set. Without either, every payment credits."`
 	RawBody    []byte `contentType:"application/octet-stream"`
 }
 

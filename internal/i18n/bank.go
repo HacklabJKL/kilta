@@ -104,13 +104,13 @@ func bankIssueFI(i finance.Issue) string {
 	case finance.OtherAccount:
 		return "Tiedosto on toiselta tililtä. Tämän labin tili on " + i.Text + "."
 	case finance.CreditFromTooEarly:
-		return "Päivän on oltava alkusaldojen (" + dmy(string(i.Date)) + ") jälkeen."
+		return "Päivän on oltava alkusaldojen ja aiempien kirjausten (" + dmy(string(i.Date)) + ") jälkeen."
 	case finance.FileProblems:
 		return fmt.Sprintf("Tiedostossa on %d virhettä.", i.N)
 	case finance.Missing:
 		return fmt.Sprintf("%d jo tallennettua tapahtumaa tältä ajalta puuttuu tiedostosta.", i.N)
 	case finance.BeforeCreditFrom:
-		return fmt.Sprintf("%d %s ennen %s tallennettiin, mutta niitä ei hyvitetty jäsenille: alkusaldot sisältävät ne jo.", i.N, plural(i.N, "maksu", "maksua"), dmy(string(i.Date)))
+		return fmt.Sprintf("%d %s ennen %s tallennettiin, mutta niitä ei hyvitetty jäsenille: alkusaldot ja aiemmat kirjaukset sisältävät ne jo.", i.N, plural(i.N, "maksu", "maksua"), dmy(string(i.Date)))
 	}
 	return string(i.Code)
 }
@@ -122,13 +122,13 @@ func bankIssueEN(i finance.Issue) string {
 	case finance.OtherAccount:
 		return "This file is from another account. This lab's is " + i.Text + "."
 	case finance.CreditFromTooEarly:
-		return "The day must come after the opening balances (" + dmy(string(i.Date)) + ")."
+		return "The day must come after the opening balances and past entries (" + dmy(string(i.Date)) + ")."
 	case finance.FileProblems:
 		return fmt.Sprintf("The file has %d %s.", i.N, plural(i.N, "problem", "problems"))
 	case finance.Missing:
 		return fmt.Sprintf("%d %s already stored for this period %s missing from the file.", i.N, plural(i.N, "transaction", "transactions"), plural(i.N, "is", "are"))
 	case finance.BeforeCreditFrom:
-		return fmt.Sprintf("%d %s before %s %s stored but not credited to members: the opening balances already count %s.", i.N, plural(i.N, "payment", "payments"), dmy(string(i.Date)), plural(i.N, "was", "were"), plural(i.N, "it", "them"))
+		return fmt.Sprintf("%d %s before %s %s stored but not credited to members: the opening balances and past entries already count %s.", i.N, plural(i.N, "payment", "payments"), dmy(string(i.Date)), plural(i.N, "was", "were"), plural(i.N, "it", "them"))
 	}
 	return string(i.Code)
 }

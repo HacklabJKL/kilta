@@ -104,7 +104,7 @@ var fiFinance = FinanceMessages{
 	BadBalance:           "Anna päivä ja summa, esimerkiksi 1234,56.",
 
 	CreditFromIs: func(day string) string {
-		return "Pankin ja maksunvälittäjien maksut hyvitetään jäsenille " + day + " alkaen: alkusaldot sisältävät aiemmat."
+		return "Pankin ja maksunvälittäjien maksut hyvitetään jäsenille " + day + " alkaen: sitä edeltävät sisältyvät alkusaldoihin ja aiempiin kirjauksiin."
 	},
 	BusinessIDIs: func(id string) string { return "Y-tunnus " + id },
 
@@ -157,7 +157,7 @@ var enFinance = FinanceMessages{
 	BadBalance:           "Give a day and an amount like 1234.56.",
 
 	CreditFromIs: func(day string) string {
-		return "Bank and payment provider payments credit members from " + day + ": the opening balances count the ones before."
+		return "Bank and payment provider payments credit members from " + day + ": the opening balances and past entries count the ones before."
 	},
 	BusinessIDIs: func(id string) string { return "Business ID " + id },
 

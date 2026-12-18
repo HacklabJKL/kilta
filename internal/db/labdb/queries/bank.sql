@@ -24,11 +24,16 @@ ON CONFLICT (id) DO UPDATE SET credit_from_date = excluded.credit_from_date,
   credit_from_set_by = excluded.credit_from_set_by, credit_from_set_at = excluded.credit_from_set_at
 WHERE bank_setting.credit_from_date IS NULL;
 
--- name: BankLastRegistryEntry :one
--- The day of the latest entry brought over from the old register; NULL if
--- none.
-SELECT CAST(MAX(entry_date) AS DATE_TEXT) AS last_on
-FROM journal_entry WHERE source = 'registry';
+-- name: BankLastOpeningEntry :one
+-- The day of the latest entry against the opening balances account, an
+-- opening balance or a past entry: bank data must not credit members with
+-- what those already count. NULL if none. A reversal is left out: it is
+-- dated the day it is made.
+SELECT CAST(MAX(e.entry_date) AS DATE_TEXT) AS last_on
+FROM journal_entry e
+WHERE e.reverses_id IS NULL AND EXISTS (
+  SELECT 1 FROM journal_line l JOIN account a ON a.id = l.account_id AND a.role = 'opening_balances'
+  WHERE l.entry_id = e.id);
 
 -- name: BankEnsureCategory :one
 INSERT INTO bank_category (name) VALUES (?)
@@ -167,3 +172,94 @@ WHERE t.booked_on BETWEEN @from_date AND @to_date
   AND (CAST(@category_id AS INTEGER) = 0 OR t.category_id = @category_id)
   AND (CAST(@uncategorised AS INTEGER) = 0 OR t.category_id IS NULL)
 ORDER BY t.booked_on DESC, t.id DESC;
+
+-- A past payment (finance.PostPastEntry) is a credit to a member's
+-- receivable against the opening balances account, that is not an opening
+-- balance, a reversal or undone. The queries about them below repeat that.
+
+-- name: BankPastPaymentCandidates :many
+-- Stored money in that was never posted, beside a past payment of the member
+-- whose reference it carries, for the same amount on its booking day or
+-- value date, where neither is linked yet. With a member, only theirs; with
+-- a day, only past payments on it. Pairs on the booking day come first. Rows
+-- are found by day and amount, which are indexed, before their reference is
+-- looked up; the unary + keeps SQLite off the entry_id and reverses_id
+-- indexes, which it otherwise prefers and which match nearly every row.
+WITH past AS (
+  SELECT e.id AS entry_id, e.entry_date, l.member_id, l.credit_cents
+  FROM journal_entry e
+  JOIN journal_line l ON l.entry_id = e.id AND l.credit_cents > 0 AND l.member_id IS NOT NULL
+  JOIN account r ON r.id = l.account_id AND r.role = 'receivables'
+  WHERE +e.reverses_id IS NULL AND e.source IS NOT 'registry'
+    AND (CAST(@member_id AS INTEGER) = 0 OR l.member_id = @member_id)
+    AND (CAST(@on AS TEXT) = '' OR e.entry_date = @on)
+    AND EXISTS (SELECT 1 FROM journal_line o JOIN account a ON a.id = o.account_id AND a.role = 'opening_balances'
+                WHERE o.entry_id = e.id)
+    AND NOT EXISTS (SELECT 1 FROM journal_entry x WHERE x.reverses_id = e.id)
+    AND NOT EXISTS (SELECT 1 FROM bank_transaction b WHERE b.entry_id = e.id)
+),
+pairs AS (
+  SELECT t.id AS transaction_id, p.entry_id, p.member_id, t.reference, t.booked_on, 1 AS on_booked
+  FROM past p
+  JOIN bank_transaction t ON t.booked_on = p.entry_date AND t.amount_cents = p.credit_cents
+  WHERE +t.entry_id IS NULL AND t.reference IS NOT NULL
+  UNION ALL
+  SELECT t.id, p.entry_id, p.member_id, t.reference, t.booked_on, 0
+  FROM past p
+  JOIN bank_transaction t ON t.value_date = p.entry_date AND t.amount_cents = p.credit_cents
+  WHERE +t.entry_id IS NULL AND t.reference IS NOT NULL AND t.booked_on <> p.entry_date
+)
+SELECT c.transaction_id, c.entry_id
+FROM pairs c
+WHERE c.member_id = COALESCE(
+  (SELECT m.id FROM member m WHERE m.reference = c.reference),
+  (SELECT a.member_id FROM payment_alias a WHERE a.kind = 'reference' AND a.value = c.reference),
+  (SELECT i.member_id FROM invoice i WHERE i.reference = c.reference))
+ORDER BY c.on_booked DESC, c.booked_on, c.transaction_id, c.entry_id;
+
+-- name: BankTransactionOfEntry :one
+SELECT id FROM bank_transaction WHERE entry_id = ?;
+
+-- name: BankUnmatchedPastPayments :many
+-- Past payments that no bank row is linked to, within the days the stored
+-- bank data covers: paid in cash, say, or recorded with another day or
+-- amount than the bank has.
+SELECT e.id AS entry_id, e.entry_date, CAST(l.member_id AS INTEGER) AS member_id,
+       l.credit_cents AS amount_cents, e.description
+FROM journal_entry e
+JOIN journal_line l ON l.entry_id = e.id AND l.credit_cents > 0 AND l.member_id IS NOT NULL
+JOIN account r ON r.id = l.account_id AND r.role = 'receivables'
+WHERE e.reverses_id IS NULL AND e.source IS NOT 'registry'
+  AND EXISTS (SELECT 1 FROM journal_line o JOIN account a ON a.id = o.account_id AND a.role = 'opening_balances'
+              WHERE o.entry_id = e.id)
+  AND NOT EXISTS (SELECT 1 FROM journal_entry x WHERE x.reverses_id = e.id)
+  AND NOT EXISTS (SELECT 1 FROM bank_transaction b WHERE b.entry_id = e.id)
+  AND e.entry_date >= (SELECT MIN(booked_on) FROM bank_transaction)
+  AND e.entry_date <= (SELECT MAX(booked_on) FROM bank_transaction)
+ORDER BY e.entry_date, e.id;
+
+-- name: BankUnmatchedMemberPayments :many
+-- Stored money in that was never posted and carries a member's reference,
+-- with no past payment linked to it, within the days the past entries cover:
+-- a payment the other system did not record, or recorded differently.
+WITH past AS (
+  SELECT e.entry_date
+  FROM journal_entry e
+  WHERE e.reverses_id IS NULL AND e.source IS NOT 'registry'
+    AND EXISTS (SELECT 1 FROM journal_line o JOIN account a ON a.id = o.account_id AND a.role = 'opening_balances'
+                WHERE o.entry_id = e.id)
+),
+unposted AS (
+  SELECT t.id, t.booked_on, t.amount_cents, t.counterparty, t.reference,
+         COALESCE((SELECT m.id FROM member m WHERE m.reference = t.reference),
+                  (SELECT a.member_id FROM payment_alias a WHERE a.kind = 'reference' AND a.value = t.reference),
+                  (SELECT i.member_id FROM invoice i WHERE i.reference = t.reference)) AS member_id
+  FROM bank_transaction t
+  WHERE t.entry_id IS NULL AND t.amount_cents > 0 AND t.reference IS NOT NULL
+)
+SELECT u.id, u.booked_on, u.amount_cents, u.counterparty, u.reference, CAST(u.member_id AS INTEGER) AS member_id
+FROM unposted u
+WHERE u.member_id IS NOT NULL
+  AND u.booked_on >= (SELECT MIN(entry_date) FROM past)
+  AND u.booked_on <= (SELECT MAX(entry_date) FROM past)
+ORDER BY u.booked_on, u.id;
