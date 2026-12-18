@@ -178,11 +178,23 @@ func TestMemberPageAndAPIAgree(t *testing.T) {
 	}
 	var m struct {
 		BalanceCents int64 `json:"balanceCents"`
-		Statement    []any `json:"statement"`
+		Statement    []struct {
+			AmountCents int64 `json:"amountCents"`
+		} `json:"statement"`
 	}
 	json.Unmarshal(rec.Body.Bytes(), &m)
 	if m.BalanceCents != -4000 || len(m.Statement) != 2 {
 		t.Errorf("api member = %+v", m)
+	}
+	var sum int64
+	for _, l := range m.Statement {
+		if l.AmountCents >= 0 {
+			t.Errorf("the seeded lines are both charges, so negative: %+v", m.Statement)
+		}
+		sum += l.AmountCents
+	}
+	if sum != m.BalanceCents {
+		t.Errorf("the statement adds up to %d, the balance is %d", sum, m.BalanceCents)
 	}
 
 	if rec := get(h, jkl, "/api/members/99"); rec.Code != 404 {

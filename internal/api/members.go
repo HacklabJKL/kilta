@@ -29,7 +29,7 @@ type Member struct {
 	LastName        string            `json:"lastName,omitempty"`
 	Nick            string            `json:"nick,omitempty"`
 	Status          membership.Status `json:"status" enum:"active,paused,unpaid,former,applicant"`
-	BalanceCents    int64             `json:"balanceCents" doc:"Credits minus debits on the member's account. Negative means the member owes the lab."`
+	BalanceCents    int64             `json:"balanceCents" doc:"Negative means the member owes the lab, positive that they have paid in advance."`
 	MonthlyFeeCents int64             `json:"monthlyFeeCents" doc:"What the member's subscriptions come to per month today: a yearly 120.00 counts as 10.00."`
 }
 
@@ -53,14 +53,13 @@ type ReducedRate struct {
 	Reason    string     `json:"reason,omitempty" example:"student"`
 }
 
-// StatementLine is one line of a member's account: a debit (a charge) or a
-// credit (a payment, a credit note) on their receivable.
+// StatementLine is one line of a member's account: a charge, or a payment or
+// credit note.
 type StatementLine struct {
 	EntryID        int64      `json:"entryId" doc:"The journal entry. For a payment, also the receipt number."`
 	Date           date.Date  `json:"date" format:"date"`
 	Description    string     `json:"description"`
-	DebitCents     int64      `json:"debitCents" doc:"Adds to what the member owes."`
-	CreditCents    int64      `json:"creditCents" doc:"Takes from what the member owes."`
+	AmountCents    int64      `json:"amountCents" doc:"From the member's side, as balanceCents: negative is a charge, positive a payment or a credit note. The statement adds up to balanceCents."`
 	InvoiceID      int64      `json:"invoiceId,omitempty" doc:"The invoice this line belongs to, if any."`
 	SubscriptionID int64      `json:"subscriptionId,omitempty" doc:"The subscription this is a period of."`
 	Period         *date.Date `json:"period,omitempty" format:"date" doc:"The day this period of the subscription fell on."`
@@ -205,14 +204,14 @@ func memberDetail(ctx context.Context, id int64) (*getMemberOutput, error) {
 		Invoices:  make([]Invoice, len(invoices)),
 	}
 	for i, e := range lines {
-		d.BalanceCents += int64(e.CreditCents - e.DebitCents)
+		amount := int64(e.CreditCents - e.DebitCents)
+		d.BalanceCents += amount
 		description := e.LineDescription.String
 		if description == "" {
 			description = e.Description
 		}
 		d.Statement[i] = StatementLine{
-			EntryID: e.EntryID, Date: e.EntryDate, Description: description,
-			DebitCents: int64(e.DebitCents), CreditCents: int64(e.CreditCents),
+			EntryID: e.EntryID, Date: e.EntryDate, Description: description, AmountCents: amount,
 			InvoiceID: e.InvoiceID.Int64, SubscriptionID: e.SubscriptionID.Int64, Period: e.Period,
 		}
 	}
