@@ -195,7 +195,10 @@ func TestAnOpeningBalanceComesFirstAndBankDataAfterIt(t *testing.T) {
 	// Member 1 was charged on 1 February: an opening balance after that
 	// would count the fee again.
 	expect(t, post("/api/members/1/opening-balance", `{"date":"2026-02-15","balanceCents":-1500}`), 409)
-	expect(t, post("/api/members/1/opening-balance", `{"date":"2026-01-31","balanceCents":0}`), 422)
+	// Owing nothing, with no past entries, needs no entry.
+	if rec := post("/api/members/1/opening-balance", `{"date":"2026-01-31","balanceCents":0}`); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"status":"explained"`) {
+		t.Errorf("a zero opening balance: %d %s", rec.Code, rec.Body)
+	}
 	expect(t, post("/api/members/1/opening-balance", `{"date":"2026-01-31","balanceCents":-1500}`), 201)
 	expect(t, post("/api/members/1/opening-balance", `{"date":"2026-01-31","balanceCents":-1500}`), 409)
 	expect(t, post("/api/members/1/entries", `{"kind":"adjustment","amountCents":100,"description":"x","source":"registry","sourceId":"y"}`), 422)
@@ -217,4 +220,56 @@ func TestAnOpeningBalanceComesFirstAndBankDataAfterIt(t *testing.T) {
 	// Bank payments credit members from 1 February now.
 	created := decode[memberJSON](t, post("/api/members", `{"lastName":"Myöhäinen"}`))
 	expect(t, post("/api/members/"+strconv.FormatInt(created.ID, 10)+"/opening-balance", `{"date":"2026-02-10","balanceCents":-1000}`), 409)
+}
+
+// A migration posts a member's history as past entries; whether the bank's
+// file came in before or after, a past payment is linked to its row.
+func TestPastEntriesAreLinkedToTheBanksRows(t *testing.T) {
+	h := setup(t, true)
+	post := func(path, body string) *httptest.ResponseRecorder { return send(h, "POST", jkl, path, body) }
+	expect(t, send(h, "POST", jkl, "/api/bank/statements?apply=true&creditFrom=2026-03-01&name=journal.xlsx",
+		string(bankJournal()), "Content-Type", "application/octet-stream"), 200)
+
+	type result struct {
+		Status            string `json:"status"`
+		EntryID           int64  `json:"entryId"`
+		BankTransactionID int64  `json:"bankTransactionId"`
+	}
+	paid := `{"date":"2026-02-05","amountCents":2000,"source":"vanha","sourceId":"m1-1"}`
+	rec := post("/api/members/1/past-entries", paid)
+	expect(t, rec, 201)
+	if r := decode[result](t, rec); r.Status != "recorded" || r.EntryID == 0 || r.BankTransactionID == 0 {
+		t.Errorf("past payment %+v", r)
+	}
+	rec = post("/api/members/1/past-entries", paid)
+	expect(t, rec, 200)
+	if r := decode[result](t, rec); r.Status != "duplicate" {
+		t.Errorf("the same past payment again %+v", r)
+	}
+	rec = post("/api/members/1/past-entries", `{"date":"2026-02-05","amountCents":1000}`)
+	expect(t, rec, 201)
+	cash := decode[result](t, rec)
+	if cash.BankTransactionID != 0 {
+		t.Errorf("a payment the bank does not have was linked: %+v", cash)
+	}
+
+	type unmatched struct {
+		PastPayments []struct {
+			EntryID int64 `json:"entryId"`
+		} `json:"pastPayments"`
+		BankPayments []any `json:"bankPayments"`
+	}
+	rec = get(h, jkl, "/api/past-payments/unmatched")
+	expect(t, rec, 200)
+	if u := decode[unmatched](t, rec); len(u.PastPayments) != 1 || u.PastPayments[0].EntryID != cash.EntryID || len(u.BankPayments) != 0 {
+		t.Errorf("unmatched %+v", u)
+	}
+
+	expect(t, post("/api/members/1/past-entries", `{"date":"2026-03-01","amountCents":-2000}`), 409)
+	expect(t, post("/api/members/1/past-entries", `{"date":"2026-02-06","amountCents":0}`), 422)
+	// Only past entries and opening balances go against that account.
+	rec = post("/api/members/1/entries", `{"kind":"adjustment","amountCents":100,"description":"x","accountCode":"2250"}`)
+	if rec.Code != 422 || !strings.Contains(rec.Body.String(), "past entries") {
+		t.Errorf("an adjustment against the opening balances: %d %s", rec.Code, rec.Body)
+	}
 }

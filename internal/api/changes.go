@@ -149,12 +149,37 @@ func registerChanges(api huma.API) {
 		OperationID: "post-opening-balance", Method: http.MethodPost, Path: "/api/members/{id}/opening-balance",
 		Summary: "Post a member's opening balance", Tags: []string{"Ledger"}, DefaultStatus: http.StatusCreated,
 		Description: "The member's balance on the day Kilta takes over their account, counting every fee and " +
-			"payment up to and including that day. It is posted once, against the opening balances account, and " +
-			"must be the first thing on the account: a member with any entry on or before the day is 409, as is a " +
-			"member who has one already. Bank imports credit members only with payments after the latest " +
-			"opening balance, so post opening balances before importing bank data that reaches back that far; " +
-			"once bank payments credit members from a day, an opening balance on or after it is 409.",
+			"payment up to and including that day. What the member's past entries up to that day do not explain " +
+			"is posted, once, against the opening balances account: all of it for a member with none, and nothing " +
+			"(status explained) when they explain all of it. Apart from past entries it must be the first thing " +
+			"on the account: a member with any other entry on or before the day is 409, as is a member who has " +
+			"one already. Bank imports credit members only with payments after the latest opening balance or " +
+			"past entry, so post them before importing bank data that reaches back that far; once bank payments " +
+			"credit members from a day, an opening balance on or after it is 409.",
 	}, postOpeningBalance)
+
+	huma.Register(api, huma.Operation{
+		OperationID: "post-past-entry", Method: http.MethodPost, Path: "/api/members/{id}/past-entries",
+		Summary: "Post a line of the member's account from before Kilta", Tags: []string{"Ledger"}, DefaultStatus: http.StatusCreated,
+		Description: "One line of the member's account from before Kilta took it over, as the system it comes from " +
+			"kept it: a payment or a charge on its day, with no plan or period needed. It is posted against the " +
+			"opening balances account, so it touches neither the bank nor income. Post a member's past entries " +
+			"before their opening balance, which then posts only what they leave unexplained: after it, or on or " +
+			"after the day bank payments credit members from, a past entry is 409. A past payment is linked to " +
+			"the stored bank row for the same money, if there is one: the member's reference, the same amount, " +
+			"booked (or with a value date) on the same day. Bank data imported later is linked the same way; " +
+			"GET /api/past-payments/unmatched lists what was not. The same source and sourceId twice is a " +
+			"duplicate and is not recorded again, even after the opening balance, so a migration can run again.",
+	}, postPastEntry)
+
+	huma.Register(api, huma.Operation{
+		OperationID: "unmatched-past-payments", Method: http.MethodGet, Path: "/api/past-payments/unmatched",
+		Summary: "Past payments and bank rows that were not linked", Tags: []string{"Ledger"},
+		Description: "What linking past payments to stored bank rows left over, oldest first: past payments on days " +
+			"the stored bank data covers that no row was linked to, and rows with a member's reference on days " +
+			"the past entries cover that no past payment was linked to. Each is worth a look; none is " +
+			"necessarily wrong. Board only.",
+	}, unmatchedPast)
 
 	huma.Register(api, huma.Operation{
 		OperationID: "reverse-member-entry", Method: http.MethodPost, Path: "/api/members/{id}/entries/{entryId}/reverse",
@@ -448,7 +473,7 @@ type postEntryInput struct {
 }
 
 type entryResult struct {
-	Status string `json:"status" enum:"recorded,duplicate"`
+	Status string `json:"status" enum:"recorded,duplicate,explained" doc:"explained: an opening balance the past entries already add up to, so nothing was posted."`
 	// Zero for a duplicate.
 	EntryID      int64 `json:"entryId,omitempty" doc:"The journal entry; for a payment, the receipt number."`
 	InvoiceID    int64 `json:"invoiceId,omitempty" doc:"The invoice a payment was credited to."`
@@ -572,7 +597,7 @@ type openingBalanceInput struct {
 	ID   int64 `path:"id" minimum:"1"`
 	Body struct {
 		Date         date.Date `json:"date" format:"date" doc:"The day it is the balance on: it counts every fee and payment up to and including it."`
-		BalanceCents int64     `json:"balanceCents" doc:"From the member's side, as balanceCents on the member: negative is what they owe, positive is paid in advance. Not zero."`
+		BalanceCents int64     `json:"balanceCents" doc:"From the member's side, as balanceCents on the member: negative is what they owe, positive is paid in advance."`
 		Description  string    `json:"description,omitempty" doc:"Default \"Alkusaldo\" or \"Opening balance\", in the lab's language."`
 	}
 }
@@ -588,23 +613,109 @@ func postOpeningBalance(ctx context.Context, in *openingBalanceInput) (*postEntr
 	actor := auth.FromContext(ctx).Actor()
 	var res entryResult
 	detail := map[string]any{"kind": "opening-balance", "balanceCents": in.Body.BalanceCents, "date": in.Body.Date}
-	_, err := labdb.ChangeMember(ctx, l.DB, in.ID, labdb.Change{Actor: actor, Action: "entry", Detail: detail, Append: true}, func(q *labdb.Queries) (bool, error) {
+	posted, err := labdb.ChangeMember(ctx, l.DB, in.ID, labdb.Change{Actor: actor, Action: "entry", Detail: detail, Append: true}, func(q *labdb.Queries) (bool, error) {
 		id, err := finance.PostOpeningBalance(ctx, q, finance.OpeningBalance{
 			MemberID: in.ID, On: in.Body.Date, Balance: money.Cents(in.Body.BalanceCents),
 			Description: strings.TrimSpace(in.Body.Description), By: actor, Language: l.DefaultLanguage,
 		})
 		res.EntryID = id
 		detail["entryId"] = id
-		return err == nil, err
+		return err == nil && id != 0, err
 	})
 	if err != nil {
 		return nil, writeError(err)
 	}
+	out := &postEntryOutput{Status: http.StatusCreated}
 	res.Status = "recorded"
+	if !posted {
+		res.Status, out.Status = "explained", http.StatusOK
+	}
 	if res.BalanceCents, err = balanceOf(ctx, l, in.ID); err != nil {
 		return nil, err
 	}
-	return &postEntryOutput{Status: http.StatusCreated, Body: res}, nil
+	out.Body = res
+	return out, nil
+}
+
+type pastEntryInput struct {
+	ID   int64 `path:"id" minimum:"1"`
+	Body struct {
+		Date        date.Date `json:"date" format:"date"`
+		AmountCents int64     `json:"amountCents" doc:"From the member's side, as on their statement: positive is a payment, negative a charge. Not zero."`
+		Description string    `json:"description,omitempty" doc:"As the system it comes from has it. Default \"Maksu\" or \"Payment\" for a payment, \"Veloitus\" or \"Charge\" for a charge, in the lab's language."`
+		Source      string    `json:"source,omitempty" example:"jasenrekisteri" doc:"The system it comes from."`
+		SourceID    string    `json:"sourceId,omitempty" doc:"That system's own id for it. The same source and id twice is a duplicate."`
+	}
+}
+
+type pastEntryResult struct {
+	Status            string `json:"status" enum:"recorded,duplicate"`
+	EntryID           int64  `json:"entryId,omitempty" doc:"The journal entry. Zero for a duplicate."`
+	BankTransactionID int64  `json:"bankTransactionId,omitempty" doc:"The stored bank row a past payment was linked to, if any."`
+	BalanceCents      int64  `json:"balanceCents"`
+}
+
+type pastEntryOutput struct {
+	Status int
+	Body   pastEntryResult
+}
+
+func postPastEntry(ctx context.Context, in *pastEntryInput) (*pastEntryOutput, error) {
+	if err := requireBoard(ctx); err != nil {
+		return nil, err
+	}
+	b := in.Body
+	if _, err := date.Parse(string(b.Date)); err != nil {
+		return nil, huma.Error422UnprocessableEntity("date: not a day: " + string(b.Date))
+	}
+	if (b.Source == "") != (b.SourceID == "") {
+		return nil, huma.Error422UnprocessableEntity("source and sourceId go together")
+	}
+	l := lab.FromContext(ctx)
+	actor := auth.FromContext(ctx).Actor()
+	res := pastEntryResult{Status: "duplicate"}
+	detail := map[string]any{"kind": "past", "amountCents": b.AmountCents, "date": b.Date}
+	for k, v := range map[string]string{"description": b.Description, "source": b.Source, "sourceId": b.SourceID} {
+		if v != "" {
+			detail[k] = v
+		}
+	}
+	posted, err := labdb.ChangeMember(ctx, l.DB, in.ID, labdb.Change{Actor: actor, Action: "entry", Detail: detail, Append: true}, func(q *labdb.Queries) (bool, error) {
+		r, err := finance.PostPastEntry(ctx, q, finance.PastEntry{
+			MemberID: in.ID, On: b.Date, Amount: money.Cents(b.AmountCents), Description: strings.TrimSpace(b.Description),
+			Source: b.Source, SourceID: b.SourceID, By: actor, Language: l.DefaultLanguage,
+		})
+		res.EntryID, res.BankTransactionID = r.EntryID, r.BankTransactionID
+		detail["entryId"] = r.EntryID
+		return r.Posted, err
+	})
+	if err != nil {
+		return nil, writeError(err)
+	}
+	out := &pastEntryOutput{Status: http.StatusOK}
+	if posted {
+		res.Status, out.Status = "recorded", http.StatusCreated
+	}
+	if res.BalanceCents, err = balanceOf(ctx, l, in.ID); err != nil {
+		return nil, err
+	}
+	out.Body = res
+	return out, nil
+}
+
+type unmatchedPastOutput struct {
+	Body finance.Unmatched
+}
+
+func unmatchedPast(ctx context.Context, _ *struct{}) (*unmatchedPastOutput, error) {
+	if err := requireBoard(ctx); err != nil {
+		return nil, err
+	}
+	u, err := finance.UnmatchedPast(ctx, lab.FromContext(ctx).Q)
+	if err != nil {
+		return nil, err
+	}
+	return &unmatchedPastOutput{Body: u}, nil
 }
 
 // accountByCode finds one of the lab's accounts by its code; nil for "".
@@ -624,6 +735,9 @@ func accountByCode(ctx context.Context, l *lab.Lab, code string) (*labdb.Account
 	}
 	if a.Role.String == ledger.Receivables {
 		return nil, huma.Error422UnprocessableEntity("member receivables is the member's side of every entry")
+	}
+	if a.Role.String == ledger.OpeningBalances {
+		return nil, huma.Error422UnprocessableEntity("account " + code + " takes only opening balances and past entries: POST /api/members/{id}/opening-balance or /past-entries")
 	}
 	return &a, nil
 }

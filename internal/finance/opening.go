@@ -12,29 +12,28 @@ import (
 )
 
 // OpeningBalance is a member's balance on the day Kilta takes over their
-// account: it already counts every fee and payment up to that day, so it must
-// be the first thing on the account, and bank payments credit members only
-// after the latest one (AutoCreditFrom).
+// account: it already counts every fee and payment up to that day, so apart
+// from past entries it must be the first thing on the account, and bank
+// payments credit members only after the latest one (AutoCreditFrom).
 type OpeningBalance struct {
 	MemberID int64
 	On       date.Date
 	// From the member's side: negative is what they owe, positive is paid in
-	// advance. Never zero: a member who owed nothing needs no entry.
+	// advance.
 	Balance     money.Cents
 	Description string // the lab's words for it if empty
 	By          string
 	Language    string // for the account it creates, if it has to
 }
 
-// PostOpeningBalance posts a member's opening balance, once, against the
-// opening balances account. It refuses, with labdb.ErrConflict, a member who
-// has one already, a member whose account has anything on or before the day
-// (it would be counted twice), and a day on or after the one bank payments
-// credit members from. It returns the entry.
+// PostOpeningBalance posts what of a member's opening balance their past
+// entries up to its day do not explain, once, against the opening balances
+// account: all of it for a member with none. It refuses, with
+// labdb.ErrConflict, a member who has one already, a member whose account has
+// anything else on or before the day (it would be counted twice), and a day
+// on or after the one bank payments credit members from. It returns the
+// entry, or 0 when the past entries explain all of it and nothing is posted.
 func PostOpeningBalance(ctx context.Context, q *labdb.Queries, o OpeningBalance) (int64, error) {
-	if o.Balance == 0 {
-		return 0, &labdb.Invalid{Reason: "an opening balance cannot be zero: a member who owed nothing needs none"}
-	}
 	sourceID := openingSourceID(o.MemberID)
 	if n, err := q.BankEntryExists(ctx, labdb.BankEntryExistsParams{Source: optional(RegistrySource), SourceID: optional(sourceID)}); err != nil {
 		return 0, err
@@ -52,10 +51,19 @@ func PostOpeningBalance(ctx context.Context, q *labdb.Queries, o OpeningBalance)
 	if err != nil {
 		return 0, err
 	}
+	var past money.Cents
 	for _, l := range lines {
-		if l.EntryDate <= o.On {
+		switch {
+		case l.EntryDate > o.On:
+		case l.CounterRole == ledger.OpeningBalances:
+			past += l.CreditCents - l.DebitCents
+		default:
 			return 0, fmt.Errorf("%w: the member's account already has an entry dated %s (%d), which the opening balance would count again", labdb.ErrConflict, l.EntryDate, l.EntryID)
 		}
+	}
+	unexplained := o.Balance - past
+	if unexplained == 0 {
+		return 0, nil
 	}
 	account, err := EnsureAccount(ctx, q, ledger.OpeningBalances, o.Language)
 	if err != nil {
@@ -69,7 +77,7 @@ func PostOpeningBalance(ctx context.Context, q *labdb.Queries, o OpeningBalance)
 		}
 	}
 	id, _, err := labdb.PostAdjustment(ctx, q, o.MemberID, labdb.Adjustment{
-		Date: o.On, Amount: o.Balance, AccountID: account, Description: description,
+		Date: o.On, Amount: unexplained, AccountID: account, Description: description,
 		Source: RegistrySource, SourceID: sourceID, CreatedBy: o.By,
 	})
 	return id, err

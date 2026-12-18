@@ -322,18 +322,33 @@ longer lists). Without `apply` the API only says what importing would do.
   rather than guessed. The journal's categories and texts win; the
   statement's fill in what the journal lacks. On Holvi's real exports for
   the first half of 2025 every statement row paired, in either order.
-- **Opening balances and the credit-from day.** A script that brings
-  members over from elsewhere posts each one's balance on the day Kilta
-  takes over with `POST /api/members/{id}/opening-balance`. It counts every
-  fee and payment up to that day, so it must be the first thing on the
-  member's account (anything on or before the day is refused), and it is
-  posted once, against the opening balances account. The first import after
-  one sets the lab's credit-from day to the day after the latest, and it
-  never moves; earlier rows are stored for the finance view only, and an
-  opening balance on or after it is refused. A lab with no opening balances
-  has no such day, and every payment credits. Opening balances are the only
-  entries with `source='registry'`; the generic entries API refuses it. The
-  bank API's `creditFrom` sets the day explicitly instead.
+- **Past entries, opening balances and the credit-from day.** A script that
+  brings members over from elsewhere may post their history first, line by
+  line, with `POST /api/members/{id}/past-entries`: each a signed amount on
+  its day, a payment or a charge, with no plan or period needed
+  (`finance/past.go`). Then it posts each member's balance on the day Kilta
+  takes over with `POST /api/members/{id}/opening-balance`. That counts
+  every fee and payment up to the day, so apart from past entries it must be
+  the first thing on the member's account (anything else on or before the
+  day is refused), and what is posted, once, is only what the past entries
+  leave unexplained: all of it with none, nothing when they explain it all.
+  Both go against the opening balances account, never the bank or income,
+  and nothing else may (the entries API refuses its account code). The
+  first import after them sets the lab's credit-from day to the day after
+  the latest, and it never moves; earlier rows are stored for the finance
+  view only, and a past entry or opening balance on or after it is refused.
+  A lab with neither has no such day, and every payment credits. Opening
+  balances are the only entries with `source='registry'`; the generic
+  entries API refuses it. The bank API's `creditFrom` sets the day
+  explicitly instead.
+- **Past payments and the bank's rows** are the same money when the row
+  carries the member's reference and has the same amount, booked (or with a
+  value date) on the same day. Kilta links the stored row to the past
+  payment whichever comes first: posting a past payment looks among stored
+  rows, and every import looks among past payments. Pairs alike in all of
+  that are interchangeable and are linked in order. What is left on either
+  side is listed at `GET /api/past-payments/unmatched` for a person to look
+  at; none of it changes a balance.
 - The first statement that names a Business ID pins it, and the first that
   names an IBAN pins that; a statement for another is refused.
 - **Payment providers** such as Epassi send their own report of what
